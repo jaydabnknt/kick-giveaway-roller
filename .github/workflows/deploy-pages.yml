@@ -19,3 +19,13 @@ jobs:
           npx -y wrangler@4 pages project create toolbott --production-branch main 2>&1 | tail -3 || true
           npx -y wrangler@4 pages deploy dist --project-name toolbott --branch main --commit-dirty=true 2>&1 | tee out.txt
           echo "SITE URL: $(grep -oE 'https://[a-z0-9.-]+\.pages\.dev' out.txt | head -1)"
+      - name: Attach custom domains
+        run: |
+          A=ea9c76f4ef80c2b5986062c95fc5c494
+          API=https://api.cloudflare.com/client/v4/accounts/$A/pages/projects/toolbott/domains
+          H="Authorization: Bearer $CLOUDFLARE_API_TOKEN"
+          for d in toolbot.live www.toolbot.live; do
+            curl -s -X POST "$API" -H "$H" -H "Content-Type: application/json" --data "{\"name\":\"$d\"}" | head -c 600; echo
+          done
+          sleep 20
+          curl -s "$API" -H "$H" | python3 -c "import sys,json;d=json.load(sys.stdin);print(d.get('errors'));[print('DOMAIN',x['name'],x.get('status'),(x.get('verification_data') or {}).get('status'),(x.get('validation_data') or {}).get('status'),(x.get('verification_data') or {}).get('error_message')) for x in d.get('result') or []]"
