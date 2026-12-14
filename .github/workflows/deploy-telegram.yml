@@ -1,0 +1,54 @@
+name: deploy-telegram
+on:
+  push:
+    branches: [telegram]
+  workflow_dispatch:
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check secrets
+        run: |
+          missing=""
+          [ -n "${{ secrets.CLOUDFLARE_API_TOKEN }}" ] || missing="$missing CLOUDFLARE_API_TOKEN"
+          [ -n "${{ secrets.KICK_CLIENT_ID }}" ] || missing="$missing KICK_CLIENT_ID"
+          [ -n "${{ secrets.KICK_CLIENT_SECRET }}" ] || missing="$missing KICK_CLIENT_SECRET"
+          [ -n "${{ secrets.TELEGRAM_BOT_TOKEN }}" ] || missing="$missing TELEGRAM_BOT_TOKEN"
+          if [ -n "$missing" ]; then echo "::notice::Not deploying yet, missing GitHub secrets:$missing"; echo "SKIP=1" >> $GITHUB_ENV; fi
+      - name: Make or find the database
+        if: env.SKIP != '1'
+        run: |
+          npm i -g wrangler@4 >/dev/null 2>&1
+          D1=$(wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.name==="toolbot-telegram");console.log(n?n.uuid:"")}catch(e){console.log("")}})')
+          if [ -z "$D1" ]; then
+            wrangler d1 create toolbot-telegram > d1.txt 2>&1 || { cat d1.txt; exit 1; }
+            D1=$(grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' d1.txt | head -1)
+          fi
+          [ -n "$D1" ] || { echo "::error::Could not make the D1 database"; exit 1; }
+          sed -i "s/D1_ID_FILLED_BY_DEPLOY/$D1/" wrangler.toml
+      - name: Deploy
+        if: env.SKIP != '1'
+        run: |
+          wrangler deploy 2>&1 | tee deploy.txt
+          URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.txt | head -1)
+          echo "BOT URL: $URL"
+          echo "URL=$URL" >> $GITHUB_ENV
+      - name: Set keys and connect Telegram
+        if: env.SKIP != '1'
+        run: |
+          # The webhook secret is derived from the bot token, so it stays the same on every deploy and is never stored anywhere.
+          WS=$(printf '%s' "toolbot-webhook:${{ secrets.TELEGRAM_BOT_TOKEN }}" | sha256sum | cut -c1-48)
+          echo "::add-mask::$WS"
+          printf '%s' "${{ secrets.TELEGRAM_BOT_TOKEN }}" | wrangler secret put BOT_TOKEN
+          printf '%s' "${{ secrets.KICK_CLIENT_ID }}" | wrangler secret put KICK_CLIENT_ID
+          printf '%s' "${{ secrets.KICK_CLIENT_SECRET }}" | wrangler secret put KICK_CLIENT_SECRET
+          printf '%s' "$WS" | wrangler secret put WEBHOOK_SECRET
+          sleep 15
+          # registers the Telegram webhook, commands and the Open app button; prints the bot name and whether Kick works
+          curl -s "$URL/setup?secret=$WS" | head -c 600; echo

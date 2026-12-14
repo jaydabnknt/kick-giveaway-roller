@@ -1,0 +1,19 @@
+# ToolBot for Telegram (Kick live alerts). Deployed by .github/workflows/deploy-telegram.yml on every push to this branch.
+# Secrets (BOT_TOKEN, KICK_CLIENT_ID, KICK_CLIENT_SECRET, WEBHOOK_SECRET) are set by the workflow from GitHub secrets, never stored here.
+name = "toolbot-telegram"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+# live checks run every minute (3 checks per run, so every 20 seconds)
+[triggers]
+crons = ["* * * * *"]
+
+[observability]
+enabled = true
+
+# chats, streamers, templates and settings. The deploy fills in the id.
+[[d1_databases]]
+binding = "DB"
+database_name = "toolbot-telegram"
+database_id = "D1_ID_FILLED_BY_DEPLOY"
