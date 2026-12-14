@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the Chrome and Firefox versions of the extension into ../ (served at toolbott.pages.dev).
+# Builds the Chrome and Firefox versions of the extension into ../ (served at toolbot.live).
 set -e
 cd "$(dirname "$0")"
 rm -rf /tmp/tbext && mkdir -p /tmp/tbext/chrome /tmp/tbext/firefox

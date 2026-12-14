@@ -1,5 +1,5 @@
 // Keeps the queue of bonuses for ToolBot, learns the Active bets request, and remembers which bets were already sent.
-const SITE = "https://toolbott.pages.dev/*";
+const SITE = ["https://toolbot.live/*", "https://toolbott.pages.dev/*"];
 const get = k => chrome.storage.local.get(k);
 const set = o => chrome.storage.local.set(o);
 
