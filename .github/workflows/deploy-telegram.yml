@@ -42,8 +42,9 @@ jobs:
         if: env.SKIP != '1'
         run: |
           wrangler deploy 2>&1 | tee deploy.txt
-          URL=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' deploy.txt | head -1)
+          URL=$(grep -v 'env\.' deploy.txt | grep -oE 'https://toolbot-telegram\.[a-z0-9.-]+\.workers\.dev' | head -1)
           echo "BOT URL: $URL"
+          [ -n "$URL" ] || { echo "::error::Couldn't find the bot's address in the deploy output"; exit 1; }
           echo "URL=$URL" >> $GITHUB_ENV
       - name: Set keys and connect Telegram
         if: env.SKIP != '1'
