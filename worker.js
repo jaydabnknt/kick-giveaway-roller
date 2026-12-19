@@ -237,7 +237,7 @@ async function logChat(env, slug, ev) {
   const q = [db.prepare("INSERT INTO msgs (uid, ch, text, at, badges) VALUES (?, ?, ?, ?, ?)").bind(uid, slug, text, at, badges)];
   // Kick sends no unban event. If someone types while their last ban (or timeout) in this channel is still on,
   // a mod must have lifted it: note that once. One indexed lookup per message, cheap in rows read.
-  const last = await db.prepare("SELECT kind, until FROM mods WHERE uid = ? AND ch = ? ORDER BY id DESC LIMIT 1").bind(uid, slug).first().catch(() => null);
+  const last = await db.prepare("SELECT kind, until FROM mods WHERE uid = ? AND ch = ? AND kind != 'delete' ORDER BY id DESC LIMIT 1").bind(uid, slug).first().catch(() => null);
   if (last && (last.kind === "ban" || (last.kind === "timeout" && last.until > at + 5000))) q.push(db.prepare("INSERT INTO mods (uid, ch, at, until, kind, by, reason) VALUES (?, ?, ?, NULL, 'unban', '', '')").bind(uid, slug, at));
   if (flag("lu:" + uid, 600)) q.push(db.prepare("INSERT INTO users (uid, name, pic, first, last, color) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET name = excluded.name, pic = CASE WHEN excluded.pic = '' THEN users.pic ELSE excluded.pic END, last = excluded.last, color = CASE WHEN excluded.color = '' THEN users.color ELSE excluded.color END").bind(uid, String(s.username || "").slice(0, 40), pic, at, at, color));
   await db.batch(q);
@@ -247,7 +247,7 @@ async function logChat(env, slug, ev) {
 // active = their latest record in a channel is a ban, or a timeout that hasn't ended (an "unban" record clears it).
 function modSummary(rows, now = Date.now()) {
   const out = { bans: 0, timeouts: 0, active: "", until: 0, ch: "" }, last = {};
-  for (const r of rows) { if (r.kind === "ban") out.bans++; else if (r.kind === "timeout") out.timeouts++; last[r.ch] = r; }
+  for (const r of rows) { if (r.kind === "delete") continue; if (r.kind === "ban") out.bans++; else if (r.kind === "timeout") out.timeouts++; last[r.ch] = r; }
   for (const ch in last) {
     const r = last[ch];
     if (r.kind === "ban") { out.active = "ban"; out.ch = ch; out.until = 0; break; }
@@ -745,7 +745,7 @@ export default {
     if (url.pathname === "/chanmods") {   // giveaway roller: bans/timeouts in the signed-in streamer's own chat, by lowercase name
       const me = await streamerSession(req, env); if (!me || !me.slug) return json({ ok: false, error: "signin" }, 401);
       const db = await chatDb(env).catch(() => null); if (!db) return json({ ok: true, names: {} });
-      const rows = (await db.prepare("SELECT m.uid, m.ch, m.kind, m.until, lower(u.name) AS n FROM mods m JOIN users u ON u.uid = m.uid WHERE m.ch = ? ORDER BY m.id DESC LIMIT 5000").bind(me.slug).all()).results.reverse();
+      const rows = (await db.prepare("SELECT m.uid, m.ch, m.kind, m.until, lower(u.name) AS n FROM mods m JOIN users u ON u.uid = m.uid WHERE m.ch = ? AND m.kind != 'delete' ORDER BY m.id DESC LIMIT 5000").bind(me.slug).all()).results.reverse();
       const by = {}; for (const r of rows) (by[r.n] = by[r.n] || []).push(r);
       const names = {}; for (const n in by) names[n.replace(/^@/, "")] = modSummary(by[n]);
       return json({ ok: true, names });
@@ -908,13 +908,13 @@ export default {
           const lo = msgs.length === 100 ? msgs[msgs.length - 1].at : 0;
           mods = (await db.prepare("SELECT id, ch, at, until, kind, by, reason FROM mods WHERE uid = ? AND at >= ? AND at < ? ORDER BY at DESC LIMIT 200").bind(uid, lo, hi).all().catch(() => ({ results: [] }))).results;
         }
-        const modsNow = before ? undefined : (await db.prepare("SELECT ch, kind, until, at FROM mods WHERE id IN (SELECT MAX(id) FROM mods WHERE uid = ? GROUP BY ch)").bind(uid).all().catch(() => ({ results: [] }))).results;
+        const modsNow = before ? undefined : (await db.prepare("SELECT ch, kind, until, at FROM mods WHERE id IN (SELECT MAX(id) FROM mods WHERE uid = ? AND kind != 'delete' GROUP BY ch)").bind(uid).all().catch(() => ({ results: [] }))).results;
         return json({ ok: true, user, msgs, count, more: msgs.length === 100, mods, modsNow });
       }
       const q = String(url.searchParams.get("q") || "").trim().replace(/^@/, "").toLowerCase().replace(/[%_\\]/g, "\\$&").slice(0, 40);
       const users = (await db.prepare("SELECT uid, name, pic, first, last, color FROM users WHERE (? = '' OR lower(name) LIKE ? ESCAPE '\\') AND last < ? ORDER BY last DESC LIMIT 50").bind(q, "%" + q + "%", before || 9e15).all()).results;
       if (users.length) {
-        const rows = (await db.prepare(`SELECT uid, ch, kind, until FROM mods WHERE uid IN (${users.map(() => "?").join(",")}) ORDER BY id`).bind(...users.map(u => u.uid)).all().catch(() => ({ results: [] }))).results;
+        const rows = (await db.prepare(`SELECT uid, ch, kind, until FROM mods WHERE uid IN (${users.map(() => "?").join(",")}) AND kind != 'delete' ORDER BY id`).bind(...users.map(u => u.uid)).all().catch(() => ({ results: [] }))).results;
         for (const u of users) { const mine = rows.filter(r => r.uid === u.uid); if (mine.length) u.mod = modSummary(mine); }
       }
       const total = before || q ? undefined : (await db.prepare("SELECT COUNT(*) AS n FROM users").first()).n;
@@ -1144,6 +1144,35 @@ export default {
         }
       } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
       return json({ ok: true, home: env.BOT_CHANNEL, channels: op === "state" ? await syncChannels(env) : await channelList(env), banned: banned.slice().sort((x, y) => y.at - x.at), mods: mods.slice().sort((x, y) => y.at - x.at) });
+    }
+    if (url.pathname === "/modevent" && req.method === "POST") {
+      // Kick's webhooks only send bans and timeouts. Unbans, removed timeouts and deleted messages only show up in
+      // Kick's live chat feed, so ToolBot pages watching a chat (Stream page, OBS overlays) pass them on here.
+      // Each one is checked against what's already logged, so a made-up report can't add anything that didn't happen
+      // to a logged message or an active ban; several open pages reporting the same thing only write it once.
+      if (!fromSite(req, env)) return json({ ok: false, error: "not allowed" }, 403);
+      const b = await req.json().catch(() => ({}));
+      const slug = normSlug(b.ch), uid = Number(b.uid), now = Date.now();
+      if (!/^[a-z0-9-]{2,40}$/.test(slug) || !(uid > 0)) return json({ ok: false, error: "bad event" }, 400);
+      const db = await chatDb(env).catch(() => null); if (!db) return json({ ok: true });
+      if (b.kind === "unban") {
+        const last = await db.prepare("SELECT kind, until FROM mods WHERE uid = ? AND ch = ? AND kind != 'delete' ORDER BY id DESC LIMIT 1").bind(uid, slug).first().catch(() => null);
+        if (!last || !(last.kind === "ban" || (last.kind === "timeout" && last.until > now))) return json({ ok: true, skipped: true });
+        await db.prepare("INSERT INTO mods (uid, ch, at, until, kind, by, reason) VALUES (?, ?, ?, NULL, 'unban', ?, ?)").bind(uid, slug, now, clean(b.by, 40).replace(/^@/, ""), last.kind).run();
+        return json({ ok: true });
+      }
+      if (b.kind === "delete") {
+        const text = String(b.text || "").slice(0, 500);
+        if (!text) return json({ ok: false, error: "bad event" }, 400);
+        const msg = await db.prepare("SELECT id FROM msgs WHERE uid = ? AND ch = ? AND text = ? AND at > ? ORDER BY id DESC LIMIT 1").bind(uid, slug, text, now - 6 * 3600000).first().catch(() => null);
+        if (!msg) return json({ ok: true, skipped: true });
+        const dup = await db.prepare("SELECT id FROM mods WHERE uid = ? AND ch = ? AND kind = 'delete' AND until = ? LIMIT 1").bind(uid, slug, msg.id).first().catch(() => null);
+        if (dup) return json({ ok: true, skipped: true });
+        // until holds the deleted message's row id; reason holds its text
+        await db.prepare("INSERT INTO mods (uid, ch, at, until, kind, by, reason) VALUES (?, ?, ?, ?, 'delete', '', ?)").bind(uid, slug, now, msg.id, text).run();
+        return json({ ok: true });
+      }
+      return json({ ok: false, error: "bad event" }, 400);
     }
     if (url.pathname === "/room") {   // a channel's chatroom number, so OBS overlays can watch chat for raids
       if (req.method === "POST") {
