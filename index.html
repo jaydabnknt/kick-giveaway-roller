@@ -218,7 +218,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); outline
 .entry .x2 { flex: none; font-size: 10px; font-weight: 800; color: var(--on-accent); background: var(--accent); border-radius: 99px; padding: 1px 5px; }
 .entry button { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; width: 24px; height: 24px; font-size: 15px; line-height: 1; border-radius: 50%; }
 .entry button:hover { color: var(--warn); background: var(--bg); }
-.example-banner { font-size: 13px; color: var(--accent); }
 
 details.sub > summary { cursor: pointer; color: var(--muted); font-size: 13.5px; font-weight: 600; }
 details.sub[open] > summary { margin-bottom: 10px; }
@@ -1285,7 +1284,6 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       <details class="panel" id="entriesPanel" open>
         <summary>Entries <span class="meta" id="count">0 people</span></summary>
         <div class="panel-body">
-          <div class="example-banner" id="exampleBanner" hidden>These are example names so you can try the reel. They disappear when the first real entry arrives.</div>
           <div class="entries" id="entries"></div>
           <div class="row"><button class="btn" id="copyEntries" type="button">Copy entries</button></div>
           <div class="inline" hidden>
@@ -1706,8 +1704,8 @@ function load() {
     return true;
   } catch (e) { return false; }
 }
-const EXAMPLES = ["ZestyLlama", "aaron_plays", "midnightmarlo", "Xx_Kappa_xX", "brickbybrick", "Quokka77", "sunny_daze", "Nebulite", "OldManWinter", "pixelpriya", "tacoTuesday", "Wobbleton"];
-if (!load()) { EXAMPLES.forEach(n => state.entries.set(n.toLowerCase(), { name: n, src: "example" })); state.example = true; }
+load();
+if (state.example) { state.entries.clear(); state.example = false; }   // the roller used to start with example names: drop any saved ones
 
 // ---------- dom ----------
 const $ = id => document.getElementById(id);
@@ -1719,7 +1717,7 @@ const els = {
   channel: $("channel"), connect: $("connectBtn"), disconnect: $("disconnectBtn"), pill: $("connPill"),
   lookupHelp: $("lookupHelp"), lookupMsg: $("lookupMsg"), lookupLink: $("lookupLink"), chatroomId: $("chatroomId"), useId: $("useIdBtn"),
   connError: $("connError"), keyword: $("keyword"), matchMode: $("matchMode"), open: $("optOpen"), subs: $("optSubs"),
-  feed: $("feed"), count: $("count"), entries: $("entries"), clear: $("clearBtn"), exampleBanner: $("exampleBanner"),
+  feed: $("feed"), count: $("count"), entries: $("entries"), clear: $("clearBtn"),
   manual: $("manualAdd"), add: $("addBtn"), blocked: $("blocked"),
   historyCard: $("historyCard"), history: $("history"), clearHistory: $("clearHistory")
 };
@@ -1808,7 +1806,6 @@ function renderEntries() {
   const list = [...state.entries.entries()];
   const lucky = S.luck ? list.filter(([, e]) => e.sub).length : 0;
   els.count.textContent = `${list.length} ${list.length === 1 ? "person" : "people"}${lucky ? ` · ${list.length + lucky} entries` : ""}`;
-  els.exampleBanner.hidden = !state.example;
   const frag = document.createDocumentFragment();
   for (const [key, e] of list) {
     const d = document.createElement("div"); d.className = "entry" + (e.src === "chat" ? " chat" : "");
@@ -2283,7 +2280,6 @@ function loadAvatarImg(key, url) {
 }
 function requestAvatar(key) {
   if (avatarPending.has(key)) return;
-  if (state.example && EXAMPLES.some(n => n.toLowerCase() === key)) return;   // example names have no Kick account
   avatarPending.add(key); avatarQueue.push(key); pumpAvatars();
 }
 async function pumpAvatars() {
