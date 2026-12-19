@@ -583,8 +583,21 @@ a.feat:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
 
 /* Owner dashboard (?admin) */
 body.admin > .wrap:not(#adminPage) { display: none !important; }
+/* Feedback page (?feedback): name + idea, no sign-in */
+body.feedback > .wrap:not(#feedbackPage) { display: none !important; }
+#feedbackPage { max-width: 640px; }
+#fbIdea { min-height: 150px; font-family: inherit; font-size: 15px; line-height: 1.45; }
+.fb-hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.fb-count { font: 600 12px var(--mono); color: var(--muted); text-align: right; }
+.fb-count.near { color: #ffd166; }
+.fb-done { display: grid; justify-items: center; gap: 8px; text-align: center; padding: 26px 8px; }
+.fb-done[hidden] { display: none; }
+.fb-done .big { font-size: 46px; line-height: 1; animation: kPopIn .5s var(--ease); }
+.fb-done h3 { margin: 0; font-size: 24px; }
+#fbForm[hidden] { display: none; }
+.fb-item .main span.idea { color: var(--fg); white-space: pre-wrap; font-size: 14px; }
 #adminPage { max-width: 760px; }
-#dbBody[hidden], #dbKick[hidden], #dbGw[hidden] { display: none !important; }
+#dbBody[hidden], #dbKick[hidden], #dbGw[hidden], #dbFb[hidden] { display: none !important; }
 .gw-win { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
 .gw-win i { font-style: normal; font-size: 12.5px; font-weight: 700; padding: 2px 8px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); overflow-wrap: anywhere; }
 .gw-tag { font: 700 11px var(--mono); padding: 1px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; background: color-mix(in srgb, currentColor 14%, transparent); }
@@ -783,6 +796,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
   <a href="./">Home</a>
   <a href="?tools">Stream</a>
   <a href="?settings">Settings</a>
+  <a href="?feedback">Feedback</a>
   <a class="add" id="menuAdd" href="?add">Add ToolBot to your channel</a>
   <a href="?admin" id="menuAdmin" hidden>Admin</a>
 </nav>
@@ -1063,6 +1077,34 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
   </div>
 </div>
 
+<div class="wrap" id="feedbackPage" hidden>
+  <header class="top">
+    <div class="brand">
+      <button class="mark" type="button" data-menu aria-label="Menu" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="#0b0e0f" stroke-width="2.4" stroke-linecap="round"/><path d="M1 10l3-2v4z" fill="#0b0e0f"/></svg></button>
+      <a class="h1link" href="./" aria-label="Home"><h1>Feed<span>back</span></h1></a>
+    </div>
+  </header>
+  <section class="cp-box">
+    <form id="fbForm" style="display:grid;gap:14px" novalidate>
+      <div>
+        <h2 style="margin:0 0 4px">Got an idea?</h2>
+        <p class="hint" style="margin:0">Tell us what ToolBot should do next, or what to make better. No sign-in needed.</p>
+      </div>
+      <div class="field"><label for="fbName">Your name</label><input type="text" id="fbName" maxlength="40" autocomplete="nickname" placeholder="Kick name, or anything"></div>
+      <div class="field"><label for="fbIdea">Your idea</label><textarea id="fbIdea" maxlength="1000" placeholder="I'd love it if ToolBot could…"></textarea><div class="fb-count" id="fbCount">0 / 1000</div></div>
+      <div class="fb-hp" aria-hidden="true"><label for="fbSite">Website</label><input type="text" id="fbSite" tabindex="-1" autocomplete="off"></div>
+      <p class="cp-err" id="fbErr" hidden></p>
+      <div class="row"><button class="btn primary" type="submit" id="fbSend">Send idea</button></div>
+    </form>
+    <div class="fb-done" id="fbDone" hidden>
+      <div class="big" aria-hidden="true">💡</div>
+      <h3>Thanks, <span id="fbThanksName"></span>!</h3>
+      <p class="hint" style="margin:0">Your idea was sent.</p>
+      <div class="row"><button class="btn" type="button" id="fbAgain">Send another</button></div>
+    </div>
+  </section>
+</div>
+
 <div class="wrap" id="adminPage" hidden>
   <header class="top">
     <div class="brand">
@@ -1081,6 +1123,15 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     <div class="tabs" id="dbTabs" role="tablist">
       <button type="button" role="tab" data-t="kick" aria-selected="true">Kick</button>
       <button type="button" role="tab" data-t="gw" aria-selected="false">Telegram giveaways</button>
+      <button type="button" role="tab" data-t="fb" aria-selected="false">Feedback</button>
+    </div>
+    <div id="dbFb" hidden style="display:grid;gap:18px">
+      <section class="cp-box">
+        <h3>Feedback <span class="badge" id="dbFbCount"></span></h3>
+        <p class="hint">Ideas people sent from the Feedback page.</p>
+        <div id="dbFbs" class="dash-list"></div>
+        <div class="row" id="dbFbMoreRow" hidden><button class="btn" type="button" id="dbFbMore">Show older</button></div>
+      </section>
     </div>
     <div id="dbGw" hidden style="display:grid;gap:18px">
       <section class="cp-box">
@@ -3256,7 +3307,7 @@ if (!OVERLAY) {
 }
 // The tools page is only for approved streamers (their channel has ToolBot, added with a key from Jay or an
 // approved request). Signed in, the channel box is locked to their own channel.
-const ON_TOOLS = !OVERLAY && !params.has("c") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && (params.has("tools") || !!location.hash);
+const ON_TOOLS = !OVERLAY && !params.has("c") && !params.has("feedback") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && (params.has("tools") || !!location.hash);
 if (ON_TOOLS) document.title = "Stream · ToolBot";
 let meChecked = false;
 const loginUrl = () => BOT_URL + "/login?back=" + encodeURIComponent(location.search);
@@ -3402,7 +3453,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(fals
 // One page per channel that uses ToolBot: its commands and who can use them (what !commands links to), its
 // own commands added with !tb add, its clip markers, and a way for the streamer to add the bot.
 // Home page: the bare site address. The tools live at ?tools (and still open for old links that carry other params).
-const HOME = !OVERLAY && !params.has("c") && !params.has("tools") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && !location.hash;
+const HOME = !OVERLAY && !params.has("c") && !params.has("feedback") && !params.has("tools") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && !location.hash;
 if (HOME) { document.body.classList.add("home"); $("homePage").hidden = false; document.title = "ToolBot · Giveaway roller and chat bot for Kick streamers"; }
 $("homeAdd").href = BOT_URL + "/allow"; $("menuAdd").href = BOT_URL + "/allow";
 // Mod tools live in Settings (with or without a streamer sign-in), not on the front page
@@ -3798,6 +3849,33 @@ if (params.has("settings")) {
   if (streamer.tok) botApi().then(j => { if (j.ok) fillBot(j.cfg); }).catch(() => bcMsg("Couldn't reach ToolBot.", true));
 }
 
+// ---------- feedback (?feedback): a name and an idea, no sign-in ----------
+if (params.has("feedback") && !OVERLAY) {
+  document.body.classList.add("feedback"); $("feedbackPage").hidden = false; document.title = "Feedback · ToolBot";
+  const NAME_LS = "kick-feedback-name";
+  try { $("fbName").value = localStorage.getItem(NAME_LS) || ""; } catch (e) {}
+  const count = () => { const n = $("fbIdea").value.length; $("fbCount").textContent = n + " / 1000"; $("fbCount").classList.toggle("near", n > 900); };
+  $("fbIdea").addEventListener("input", count); count();
+  const err = t => { $("fbErr").textContent = t || ""; $("fbErr").hidden = !t; };
+  $("fbForm").addEventListener("submit", async e => {
+    e.preventDefault(); err("");
+    const name = $("fbName").value.trim(), idea = $("fbIdea").value.trim();
+    if (!name) { err("Type your name."); $("fbName").focus(); return; }
+    if (idea.length < 3) { err("Type your idea."); $("fbIdea").focus(); return; }
+    $("fbSend").disabled = true; $("fbSend").textContent = "Sending…";
+    try {
+      const r = await fetchWithTimeout(BOT_URL + "/feedback", 15000, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name, idea, website: $("fbSite").value }) });
+      const j = await r.json().catch(() => ({}));
+      if (!j.ok) throw new Error(j.error || "Couldn't send it. Try again.");
+      try { localStorage.setItem(NAME_LS, name); } catch (e2) {}
+      $("fbThanksName").textContent = name; $("fbForm").hidden = true; $("fbDone").hidden = false;
+      $("fbIdea").value = ""; count();
+    } catch (er) { err(er.name === "AbortError" ? "Couldn't reach ToolBot. Check your connection." : er.message); }
+    finally { $("fbSend").disabled = false; $("fbSend").textContent = "Send idea"; }
+  });
+  $("fbAgain").addEventListener("click", () => { $("fbDone").hidden = true; $("fbForm").hidden = false; $("fbIdea").focus(); });
+}
+
 // ---------- owner dashboard (?admin) ----------
 // Only the Kick account that owns ToolBot can sign in (the bot checks it). Lists every channel with the bot,
 // and a banned list: banned streamers can't add it.
@@ -3899,17 +3977,40 @@ if (params.has("admin")) {
       $("dbGwMoreRow").hidden = !j.more; gwLoaded = true;
     } catch (e) { if (e.message !== "signin" && !more) $("dbGws").replaceChildren(empty("Couldn't load the giveaways: " + e.message)); }
   }
+  // feedback from the Feedback page
+  let fbLast = 0, fbCount = 0;
+  const fbItem = f => {
+    const d = item(f.name, "", [btn("Delete", async () => { d.remove(); fbCount--; $("dbFbCount").textContent = fbCount || ""; await api("fbdel", { id: f.id }); }, "danger")]);
+    d.classList.add("fb-item");
+    const sub = d.querySelector(".main span"); sub.textContent = gwWhen(f.at) + " (" + ago(f.at) + ")";
+    const idea = document.createElement("span"); idea.className = "idea"; idea.textContent = f.idea;
+    d.querySelector(".main").append(idea); return d;
+  };
+  async function fbLoad(more) {
+    if (!more) { fbLast = 0; fbCount = 0; $("dbFbs").replaceChildren(empty("Loading…")); }
+    try {
+      const j = await api("feedback" + (more && fbLast ? "?before=" + fbLast : ""));
+      if (!more) $("dbFbs").replaceChildren();
+      j.feedback.forEach(f => $("dbFbs").append(fbItem(f)));
+      fbCount += j.feedback.length; if (j.feedback.length) fbLast = j.feedback[j.feedback.length - 1].id;
+      if (!fbCount) $("dbFbs").replaceChildren(empty("No ideas yet. Share toolbot.live/?feedback."));
+      $("dbFbCount").textContent = fbCount ? fbCount + (j.more ? "+" : "") : "";
+      $("dbFbMoreRow").hidden = !j.more;
+    } catch (e) { if (e.message !== "signin" && !more) $("dbFbs").replaceChildren(empty("Couldn't load feedback: " + e.message)); }
+  }
+  $("dbFbMore").addEventListener("click", async () => { $("dbFbMore").disabled = true; await fbLoad(true); $("dbFbMore").disabled = false; });
   $("dbGwMore").addEventListener("click", async () => { $("dbGwMore").disabled = true; await gwLoad(true); $("dbGwMore").disabled = false; });
   $("dbGwDlgClose").addEventListener("click", () => $("dbGwDlg").close());
   $("dbGwDlg").addEventListener("click", e => { if (e.target === $("dbGwDlg")) $("dbGwDlg").close(); });
   const dbTab = t => {
     document.querySelectorAll("#dbTabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.t === t)));
-    $("dbKick").hidden = t !== "kick"; $("dbGw").hidden = t !== "gw";
+    $("dbKick").hidden = t !== "kick"; $("dbGw").hidden = t !== "gw"; $("dbFb").hidden = t !== "fb";
     try { localStorage.setItem(TAB_LS, t); } catch (e) {}
     if (t === "gw") gwLoad();   // fresh every time the tab is opened
+    if (t === "fb") fbLoad();
   };
   document.querySelectorAll("#dbTabs button").forEach(b => b.addEventListener("click", () => dbTab(b.dataset.t)));
-  let tab0 = "kick"; try { tab0 = localStorage.getItem(TAB_LS) === "gw" ? "gw" : "kick"; } catch (e) {}
+  let tab0 = "kick"; try { const t = localStorage.getItem(TAB_LS); tab0 = ["gw", "fb"].includes(t) ? t : "kick"; } catch (e) {}
   $("dbLogout").addEventListener("click", async () => { try { await api("logout", {}); } catch (e) {} try { localStorage.removeItem(SESS_LS); } catch (e) {} sess = ""; showLogin(); });
   if (!sess) showLogin();
   else api("state").then(d => { render(d); dbTab(tab0); }).catch(e => { if (e.message !== "signin") showLogin("Couldn't reach ToolBot right now."); });
