@@ -653,7 +653,7 @@ export default {
       };
       if (state.startsWith("m")) {   // mod tools: only Kick usernames on the access list get a session
         const uname = modName(name), list = (await env.STORE.get("modaccess", "json")) || [];
-        if (!uname || !list.some(x => x.name === uname)) return Response.redirect(env.SITE_URL, 302);
+        if (!uname || !list.some(x => x.name === uname)) return Response.redirect(env.SITE_URL + "?settings&err=notmod", 302);
         const sess = randomString(32);
         await env.STORE.put("ms:" + sess, JSON.stringify({ uid: Number(uid), name: name || uname, pic: /^https:\/\//.test(pic) ? pic : "" }), { expirationTtl: 30 * 86400 });
         return Response.redirect(env.SITE_URL + "?mod#ms=" + sess, 302);
