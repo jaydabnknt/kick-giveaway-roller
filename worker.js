@@ -116,8 +116,14 @@ export default {
         commands: [
           { command: 'here', description: 'Let me post alerts in this topic' },
           { command: 'tbgw', description: 'Start a giveaway, e.g. /tbgw 5 10m' },
+          { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
         ],
         scope: { type: 'all_chat_administrators' },
+      });
+      // everyone else in groups (admins get the list above instead, so /connect is in both)
+      cmdSet.groups = await tg(env, 'setMyCommands', {
+        commands: [{ command: 'connect', description: 'Connect your Kick and Telegram accounts' }],
+        scope: { type: 'all_group_chats' },
       });
       const cmdsAfter = await cmdsIn();
       // the "Open app" button next to the message box
