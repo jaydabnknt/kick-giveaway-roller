@@ -444,7 +444,152 @@
           });
         })) : h('div', { class: 'card' }, h('div', { class: 'note', text: 'No streamers yet. Add one below.' })),
         h('div', { class: 'section', text: 'Add streamer' }),
-        h('div', { class: 'card' }, h('div', { class: 'field' }, input, addBtn), err));
+        h('div', { class: 'card' }, h('div', { class: 'field' }, input, addBtn), err),
+        d.chat.id < 0 ? h('div', { class: 'section', text: 'Group' }) : null,
+        d.chat.id < 0 ? h('div', { class: 'card' }, rowBtn({ left: h('div', { class: 'icon', text: '🛠' }), title: 'Group tools',
+          meta: 'Turn commands on and off, welcome, rules, locks…', onclick: function () { go('group', { chatId: d.chat.id }); } })) : null);
+    });
+  };
+
+  /* ---------- Group tools: commands on/off and their settings ---------- */
+  function secsToText(s) {
+    if (!s) return '';
+    var units = [[604800, 'w'], [86400, 'd'], [3600, 'h'], [60, 'm']];
+    for (var i = 0; i < units.length; i++) if (s % units[i][0] === 0) return (s / units[i][0]) + units[i][1];
+    return Math.round(s / 60) + 'm';
+  }
+  function textToSecs(t) {
+    var m = /^(\d+)\s*([mhdw])$/i.exec(String(t || '').trim());
+    return m ? Number(m[1]) * { m: 60, h: 3600, d: 86400, w: 604800 }[m[2].toLowerCase()] : 0;
+  }
+  screens.group = function (p) {
+    return api('group', { chatId: p.chatId }).then(function (d) {
+      var st = d.settings, chatId = d.chat.id;
+      function save(patch, msg) {
+        return api('groupSet', { chatId: chatId, patch: patch }).then(function (r) {
+          st = r.settings; haptic('ok'); toast(msg || '✅ Saved');
+        }).catch(function (e) { if (e.message !== 'locked') { haptic('err'); alertBox(e.message); } });
+      }
+      function card() { return h('div', { class: 'card' }, Array.prototype.slice.call(arguments)); }
+      function sec(t) { return h('div', { class: 'section', text: t }); }
+      function note(t) { return h('div', { class: 'note', html: t }); }
+      // a mode picker (ban, mute...) with a time box for tban / tmute
+      function modeBlock(label, modeKey, timeKey, modes) {
+        var timeIn = h('input', { class: 'text', placeholder: 'e.g. 1h, 1d', value: secsToText(st[timeKey]) || '' });
+        var timeBtn = h('button', { class: 'btn', onclick: function () {
+          var secs = textToSecs(timeIn.value);
+          if (!secs) { haptic('err'); alertBox('Write a time like 30m, 2h, 1d or 1w.'); return; }
+          act(timeBtn, function () { return save(obj(timeKey, secs)); });
+        } }, 'Save');
+        var timeRow = h('div', { class: 'field' }, timeIn, timeBtn);
+        function showTime() { timeRow.style.display = /^t/.test(st[modeKey]) ? '' : 'none'; }
+        var seg = segmented(modes, Math.max(0, modes.indexOf(st[modeKey])), function (i) {
+          var patch = obj(modeKey, modes[i]);
+          if (/^t/.test(modes[i]) && !st[timeKey]) patch[timeKey] = 86400;
+          save(patch).then(function () { timeIn.value = secsToText(st[timeKey]); showTime(); });
+        });
+        showTime();
+        return [h('div', { class: 'seglabel', text: label }), seg, timeRow];
+      }
+      function obj(k, v) { var o = {}; o[k] = v; return o; }
+      function textBlock(label, key, hint, placeholder, extraPatch) {
+        var area = h('textarea', { class: 'text', placeholder: placeholder || '' });
+        area.value = st[key] || '';
+        var b = h('button', { class: 'btn primary', onclick: function () {
+          act(b, function () { var patch = Object.assign(obj(key, area.value.trim()), extraPatch || {}); return save(patch); });
+        } }, 'Save');
+        return [h('div', { class: 'seglabel', text: label }), hint ? note(hint) : null, h('div', { class: 'field', style: 'flex-direction:column' }, area, b)];
+      }
+      function numberBlock(label, key, min, max, offOk) {
+        var inp = h('input', { class: 'text', type: 'number', min: offOk ? 0 : min, max: max, value: String(st[key]) });
+        var b = h('button', { class: 'btn', onclick: function () {
+          var n = Math.round(Number(inp.value));
+          if (!((offOk && n === 0) || (n >= min && n <= max))) { haptic('err'); alertBox('Pick a number from ' + min + ' to ' + max + (offOk ? ', or 0 for off' : '') + '.'); return; }
+          act(b, function () { return save(obj(key, n)); });
+        } }, 'Save');
+        return [h('div', { class: 'seglabel', text: label }), h('div', { class: 'field' }, inp, b)];
+      }
+      function listCard(items, label, onDel) {
+        if (!items.length) return card(note('None yet.'));
+        return card(items.map(function (it) {
+          var del = h('button', { class: 'linkbtn', style: 'color:var(--danger)', text: 'Delete' });
+          var row = h('div', { class: 'row' }, h('div', { class: 'grow' }, h('div', { class: 'title', text: label(it) })), del);
+          del.addEventListener('click', function () {
+            confirmBox('Delete ' + label(it) + '?').then(function (yes) {
+              if (yes) act(del, function () { return onDel(it).then(function () { haptic('ok'); row.remove(); }); });
+            });
+          });
+          return row;
+        }));
+      }
+
+      // commands, grouped like /help
+      var off = {}; st.off.forEach(function (n) { off[n] = 1; });
+      var groups = {}, order = [];
+      d.cmds.forEach(function (c) { if (c.always) return; if (!groups[c.section]) { groups[c.section] = []; order.push(c.section); } groups[c.section].push(c); });
+      var cmdCards = order.map(function (sname) {
+        return [sec(sname), card(groups[sname].map(function (c) {
+          return toggleRow('/' + c.name + (c.who === 'admin' ? ' · admins' : ''), c.desc, !off[c.name], function (on) {
+            if (on) delete off[c.name]; else off[c.name] = 1;
+            save({ off: Object.keys(off) }, on ? '✅ /' + c.name + ' is on' : '⛔ /' + c.name + ' is off');
+          });
+        }))];
+      });
+
+      var locks = {}; st.locks.forEach(function (t) { locks[t] = 1; });
+      var lockRows = Object.keys(d.locks).map(function (t) {
+        return toggleRow(t, d.locks[t], !!locks[t], function (on) {
+          if (on) locks[t] = 1; else delete locks[t];
+          save({ locks: Object.keys(locks) }, on ? '🔒 Locked ' + t : '🔓 Unlocked ' + t);
+        });
+      });
+
+      var blArea = h('textarea', { class: 'text', placeholder: 'one word or phrase per line, * for any ending' });
+      blArea.value = st.bl.join('\n');
+      var blBtn = h('button', { class: 'btn primary', onclick: function () {
+        var words = blArea.value.split('\n').map(function (w) { return w.trim(); }).filter(Boolean);
+        act(blBtn, function () { return save({ bl: words }); });
+      } }, 'Save');
+
+      var placeholders = 'You can use <code>{first}</code> <code>{last}</code> <code>{fullname}</code> <code>{username}</code> <code>{mention}</code> <code>{id}</code> <code>{chatname}</code>, and &lt;b&gt;bold&lt;/b&gt;, &lt;i&gt;italic&lt;/i&gt;, &lt;a href="…"&gt;links&lt;/a&gt;.';
+      return h('div', null,
+        h('h1', { text: d.chat.title }),
+        h('p', { class: 'sub', text: 'Group tools. Changes work straight away.' }),
+        !d.botAdmin ? h('div', { class: 'warn', text: "⚠️ I'm not an admin in this group, so I can't ban, delete or pin. Make me an admin there." }) : null,
+        h('div', { class: 'section', text: 'Commands on or off' }),
+        card(note('Off means I ignore that command in this group, for everyone. /help, /settings, /disable and /enable always work.')),
+        cmdCards,
+        sec('Warnings'),
+        card(numberBlock('Warnings before action', 'warn_limit', 1, 50), modeBlock('At the limit', 'warn_mode', 'warn_time', ['ban', 'kick', 'mute', 'tban', 'tmute'])),
+        sec('Antiflood'),
+        card(numberBlock('Messages in a row before action (0 = off)', 'flood', 3, 100, true), modeBlock('Then', 'flood_mode', 'flood_time', ['ban', 'kick', 'mute', 'tban', 'tmute'])),
+        sec('Welcome and goodbye'),
+        card(
+          toggleRow('Welcome new members', null, st.welcome_on, function (on) { save({ welcome_on: on ? 1 : 0 }); }),
+          textBlock('Welcome message', 'welcome', placeholders, 'Hey {mention}, welcome to {chatname}! 👋'),
+          toggleRow('Delete the previous welcome', 'Keeps only the newest one', st.clean_welcome, function (on) { save({ clean_welcome: on ? 1 : 0 }); })),
+        card(
+          toggleRow('Say goodbye when people leave', null, st.goodbye_on, function (on) { save({ goodbye_on: on ? 1 : 0 }); }),
+          textBlock('Goodbye message', 'goodbye', null, '{fullname} left. 👋')),
+        card(toggleRow('Delete "joined" and "left" messages', null, st.clean_service, function (on) { save({ clean_service: on ? 1 : 0 }); })),
+        sec('Rules'),
+        card(textBlock('Rules', 'rules', 'Shown with /rules, and as a button on the welcome message.', 'Be nice. No spam.')),
+        sec('Locks'),
+        card(note('Locked kinds of messages are deleted. Admins and approved users are not affected.'), lockRows),
+        sec('Blocklist'),
+        card(h('div', { class: 'field', style: 'flex-direction:column' }, blArea, blBtn), modeBlock('When someone uses one', 'bl_mode', 'bl_time', ['delete', 'warn', 'mute', 'kick', 'ban', 'tban', 'tmute'])),
+        sec('Reports'),
+        card(toggleRow('/report and @admin', 'Members can alert the admins to a message', st.reports, function (on) { save({ reports: on ? 1 : 0 }); })),
+        sec('Notes'),
+        listCard(d.notes, function (n) { return '#' + n.name + (n.kind !== 'text' ? ' (' + n.kind.replace('_', ' ') + ')' : ''); },
+          function (n) { return api('groupDel', { chatId: chatId, kind: 'note', name: n.name }); }),
+        card(note('Add notes in the group: <code>/save name text</code>, or reply to a message with <code>/save name</code>.')),
+        sec('Filters'),
+        listCard(d.filters, function (f) { return f.trig; }, function (f) { return api('groupDel', { chatId: chatId, kind: 'filter', name: f.trig }); }),
+        card(note('Add filters in the group: <code>/filter word reply</code>.')),
+        sec('Approved users'),
+        listCard(d.approved, function (a) { return a.name || String(a.user_id); }, function (a) { return api('groupDel', { chatId: chatId, kind: 'approved', name: String(a.user_id) }); }),
+        card(note('Approve someone in the group with <code>/approve</code> (reply to them).')));
     });
   };
 
@@ -724,7 +869,9 @@
     if (!document.hidden && cur && (cur.name === 'home' || cur.name === 'chat')) render();
   });
 
-  stack = [{ name: initData ? 'boot' : 'outside' }];
+  // opened from /settings in a group: go straight to that group's tools
+  var gm = /[#&]g=(-?\d+)/.exec(location.hash || '');
+  stack = [gm && initData ? { name: 'group', params: { chatId: Number(gm[1]) } } : { name: initData ? 'boot' : 'outside' }];
   render();
 })();
 </script>
