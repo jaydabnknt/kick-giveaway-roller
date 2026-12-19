@@ -84,6 +84,8 @@ async function modSession(req, env) {   // a signed-in mod whose name is still o
   return m && access.some(x => x.name === modName(m.name)) ? m : null;
 }
 const DB_FIELDS = ["kick", "telegram", "discord", "stake"];
+const CONNECT_TTL_MS = 30 * 60 * 1000;   // a Telegram /connect link works this long
+const escHtml = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const modName = v => { const n = String(v || "").trim().replace(/^@/, "").toLowerCase(); return /^[a-z0-9_-]{2,40}$/.test(n) ? n : ""; };
 const bearer = req => (req.headers.get("authorization") || "").replace(/^Bearer\s+/, "");
 async function streamerSession(req, env) {
@@ -620,6 +622,21 @@ export default {
     // /admin/login: Jay signs in to the dashboard with Kick.
     // /login: a streamer proves who they are, so only they can run GTB and slot calls for their channel.
     // /modlogin: someone on Jay's mod tools access list signs in to mod tools (anyone else just lands back home).
+    // /connectkick: the Telegram bot's /connect page sends people here to prove which Kick account is theirs.
+    // Only the user:read scope (name and id); the result goes on their /connect row in the Telegram bot's database.
+    if (url.pathname === "/connectkick") {
+      const t = String(url.searchParams.get("t") || "");
+      const expired = () => page("Link expired", "Send /connect to the ToolBot Telegram bot again.");
+      if (!/^[A-Za-z0-9]{20,80}$/.test(t) || !env.TGDB) return expired();
+      const row = await env.TGDB.prepare("SELECT created, done FROM connects WHERE token=?").bind(t).first().catch(() => null);
+      if (!row || row.done || Date.now() - row.created > CONNECT_TTL_MS) return expired();
+      const state = "k" + randomString(24), verifier = randomString(32);
+      const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+      await env.STORE.put("oauth:" + state, JSON.stringify({ v: verifier, t }), { expirationTtl: 600 });
+      const u = new URL("https://id.kick.com/oauth/authorize");
+      for (const [k, v] of Object.entries({ client_id: env.KICK_CLIENT_ID, response_type: "code", redirect_uri: redirectUri(req), scope: "user:read", state, code_challenge: challenge, code_challenge_method: "S256" })) u.searchParams.set(k, v);
+      return Response.redirect(u.toString(), 302);
+    }
     if (url.pathname === "/allow" || url.pathname === "/admin/login" || url.pathname === "/login" || url.pathname === "/modlogin") {
       const admin = url.pathname !== "/allow", streamer = url.pathname === "/login", mod = url.pathname === "/modlogin";
       const ch = normSlug(url.searchParams.get("ch")), key = clean(url.searchParams.get("key"), 40).toUpperCase();
@@ -651,6 +668,12 @@ export default {
         await env.STORE.put("ss:" + sess, JSON.stringify({ uid: Number(uid), slug, name: name || slug, pic: /^https:\/\//.test(pic) ? pic : "" }), { expirationTtl: 30 * 86400 });
         return Response.redirect(env.SITE_URL + back + "#ss=" + sess + "&ch=" + encodeURIComponent(slug), 302);
       };
+      if (state.startsWith("k")) {   // /connect from Telegram: note which Kick account this is
+        const r = await env.TGDB.prepare("UPDATE connects SET kick_id=?, kick_name=? WHERE token=? AND done=0 AND created>?")
+          .bind(Number(uid), name, String(st.t || ""), Date.now() - CONNECT_TTL_MS).run().catch(() => null);
+        if (!r || !r.meta.changes) return page("Link expired", "Send /connect to the ToolBot Telegram bot again.");
+        return page("Kick connected ✅", `You're <b>${escHtml(name)}</b> on Kick. Go back to Telegram to finish.</p><p><a href="https://t.me/LiveToolBot" style="display:inline-block;background:#53fc18;color:#0b0e0f;font-weight:800;padding:12px 18px;border-radius:4px;text-decoration:none">Back to Telegram</a>`);
+      }
       if (state.startsWith("m")) {   // mod tools: only Kick usernames on the access list get a session
         const uname = modName(name), list = (await env.STORE.get("modaccess", "json")) || [];
         if (!uname || !list.some(x => x.name === uname)) return Response.redirect(env.SITE_URL + "?settings&err=notmod", 302);
