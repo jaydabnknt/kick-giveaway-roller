@@ -446,7 +446,16 @@ body.ovm-calls .ov-calls { display: grid; gap: 10px; background: color-mix(in sr
 .acct-head { padding: 10px 12px 8px; font-weight: 800; border-bottom: 1px solid var(--line); margin-bottom: 4px; overflow-wrap: anywhere; }
 .acct-menu .soon { margin-left: 6px; font: 700 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .acct-menu a.out { color: #ff6b6b; }
-body.guest #toolsPage .tabs { display: none !important; }
+body.guest #toolsPage .tabs [data-tab]:not([data-tab="roller"]) { display: none !important; }
+/* Stream page with no tool open yet */
+#pickTool { min-height: 52vh; display: grid; place-content: center; justify-items: center; gap: 10px; text-align: center; padding: 24px 16px; }
+#pickTool[hidden] { display: none; }
+#pickTool .pt-arrow { width: 34px; height: 34px; color: var(--accent); animation: ptBob 1.6s var(--ease) infinite; }
+#pickTool h2 { margin: 0; font-size: clamp(34px, 9vw, 64px); font-weight: 900; letter-spacing: -0.04em; line-height: .95; animation: kRise .6s var(--ease) backwards; }
+#pickTool h2 span { color: var(--accent); text-shadow: 0 0 28px color-mix(in srgb, var(--accent) 45%, transparent); }
+#pickTool p { margin: 0; color: var(--muted); font-size: 15px; animation: kRise .6s var(--ease) .12s backwards; }
+@keyframes ptBob { 0%, 100% { transform: translateY(0); opacity: .7; } 50% { transform: translateY(-7px); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { #pickTool .pt-arrow, #pickTool h2, #pickTool p { animation: none; } }
 #botPanel, #ovPanelG, #ovPanelC, .stage > .toggles[hidden] { display: none !important; }
 body:not(.guest) #chatPanel:not(:has(.notice:not([hidden]))) { display: none !important; }   /* signed in: it connects by itself; shows only if the connection needs help */
 body.settings > .wrap:not(#settingsPage) { display: none !important; }
@@ -758,7 +767,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
 <body>
 <nav class="menu" id="siteMenu" hidden>
   <a href="./">Home</a>
-  <a href="?tools">Tools</a>
+  <a href="?tools">Stream</a>
   <a href="?settings">Settings</a>
   <a class="add" id="menuAdd" href="?add">Add ToolBot to your channel</a>
   <a href="?admin" id="menuAdmin" hidden>Admin</a>
@@ -783,7 +792,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     <p>Your streaming toolkit.</p>
     <div class="row">
       <a class="btn primary" id="homeAdd" href="#">Add to your Kick chat</a>
-      <a class="btn primary" id="homeTools" href="?tools" hidden>Open tools</a>
+      <a class="btn primary" id="homeTools" href="?tools" hidden>Open stream tools</a>
     </div>
     <p class="cp-err" id="homeErr" hidden></p>
   </section>
@@ -1141,18 +1150,24 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
   <header class="top">
     <div class="brand">
       <button class="mark" type="button" data-menu aria-label="Menu" aria-haspopup="true" aria-expanded="false"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" stroke="#0b0e0f" stroke-width="2.4" stroke-linecap="round"/><path d="M1 10l3-2v4z" fill="#0b0e0f"/></svg></button>
-      <a class="h1link" href="./" aria-label="Home"><h1>Giveaway <span>Tools</span></h1></a>
+      <a class="h1link" href="./" aria-label="Home"><h1 id="toolsH1">Str<span>eam</span></h1></a>
     </div>
     <span class="pill" id="connPill">Offline</span>
   </header>
 
 
-  <nav class="tabs" role="tablist" aria-label="Giveaway type">
+  <nav class="tabs" role="tablist" aria-label="Stream tools">
     <button type="button" role="tab" data-tab="roller" aria-selected="true">Roller</button>
     <button type="button" role="tab" data-tab="gtb" aria-selected="false"><span>GTB</span> <span class="badge" id="gtbBadge"></span></button>
     <button type="button" role="tab" data-tab="calls" aria-selected="false"><span><span class="long">Slot </span>Calls</span> <span class="badge" id="callsBadge"></span></button>
     <button type="button" role="tab" data-tab="slots" aria-selected="false" id="slotsTabBtn" hidden>Slots</button>
   </nav>
+
+  <div id="pickTool">
+    <svg class="pt-arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5 11l7-7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h2>Pick your <span>tool</span></h2>
+    <p id="pickToolHint">Choose one from the tabs above.</p>
+  </div>
 
   <div class="grid" data-view="roller">
     <section class="stage" aria-label="Reel">
@@ -1606,7 +1621,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
   </div>
 
   <section class="about">
-    <p>Giveaway Tools runs entirely in your browser. The roller, Guess the Balance and slot calls read your Kick chat directly.</p>
+    <p>These tools run entirely in your browser. The roller, Guess the Balance and slot calls read your Kick chat directly.</p>
   </section>
 
   <footer data-view="roller">
@@ -3219,7 +3234,7 @@ if (!OVERLAY) {
 // The tools page is only for approved streamers (their channel has ToolBot, added with a key from Jay or an
 // approved request). Signed in, the channel box is locked to their own channel.
 const ON_TOOLS = !OVERLAY && !params.has("c") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && (params.has("tools") || !!location.hash);
-if (ON_TOOLS) document.title = "Giveaway tools · ToolBot";
+if (ON_TOOLS) document.title = "Stream · ToolBot";
 let meChecked = false;
 const loginUrl = () => BOT_URL + "/login?back=" + encodeURIComponent(location.search);
 let autoConnected = false;
@@ -3257,7 +3272,7 @@ function renderAcct() {
   if ($("slotsTabBtn")) {   // the Slots tab is only on the owner's account
     const own = !!(streamer.tok && streamer.slug === "jaydab4ngnt");
     $("slotsTabBtn").hidden = !own;
-    try { if (own ? slotsWanted : activeTab === "slots") showTab(own ? "slots" : "roller"); } catch (e) {}   // sign-in can land before or after the tabs are set up
+    try { if (own ? slotsWanted : activeTab === "slots") showTab(own ? "slots" : ""); } catch (e) {}   // sign-in can land before or after the tabs are set up
   }
   for (const top of document.querySelectorAll("header.top")) {
     let slot = top.querySelector(".acct");
@@ -3551,7 +3566,7 @@ let extSeen = []; try { extSeen = JSON.parse(localStorage.getItem(EXT_SEEN_LS) |
 function extHandle(d) {
   if (d.type === "hello") return { ok: true, owner: isOwner(), tools: ON_TOOLS };
   if (!isOwner()) return { ok: false, error: "Sign in to ToolBot as jaydab4ngnt on this tab." };
-  if (!ON_TOOLS) return { ok: false, error: "Open the Tools page (Slot Calls) on ToolBot." };
+  if (!ON_TOOLS) return { ok: false, error: "Open the Stream page (Slot Calls) on ToolBot." };
   const game = String(d.game || "").slice(0, 120).trim();
   if (d.type === "playing") {
     if (game && game !== stake.game) { stake.game = game; $("stakeNow").hidden = false; $("stakeNow").textContent = "Stake: playing " + game; feedLine(null, "Stake: now playing " + game); }
@@ -4316,22 +4331,30 @@ if (OVERLAY && params.get("ch") && params.get("raids") !== "0") watchRaids(chanS
 const TAB_KEY = "kick-giveaway-tab";
 let activeTab = "roller"; var slotsWanted = false;
 const tabBtns = document.querySelectorAll(".tabs [data-tab]");
+// The Stream page opens with no tool picked ("Pick your tool"); the header shows the open tool's name.
+const TOOL_NAMES = { roller: ["Giveaway ", "Roller"], gtb: ["Guess the ", "Balance"], calls: ["Slot ", "Calls"], slots: ["Slot ", "Browser"], "": ["Str", "eam"] };
 function showTab(name) {
-  const okTab = ["gtb", "calls"].includes(name) || (name === "slots" && isOwner() && !OVERLAY);   // Slots is owner-only
-  activeTab = okTab && !document.body.classList.contains("guest") ? name : "roller";
+  const guest = document.body.classList.contains("guest");
+  const okTab = name === "roller" || (!guest && (["gtb", "calls"].includes(name) || (name === "slots" && isOwner() && !OVERLAY)));   // Slots is owner-only
+  activeTab = okTab ? name : OVERLAY ? "roller" : "";
   slotsWanted = name === "slots" && activeTab !== "slots";   // asked for Slots before the owner's sign-in was known: open it once it is
+  const [a, b] = TOOL_NAMES[activeTab] || TOOL_NAMES[""];
+  $("toolsH1").replaceChildren(a, Object.assign(document.createElement("span"), { textContent: b }));
+  $("pickTool").hidden = !!activeTab;
+  $("pickToolHint").textContent = guest ? "Log in to use Guess the Balance and Slot Calls too." : "Choose one from the tabs above.";
+  if (ON_TOOLS) document.title = (activeTab ? a + b : "Stream") + " · ToolBot";
   if (activeTab === "slots" && !sl.loaded && !OVERLAY) loadSlots();
   tabBtns.forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === activeTab)));
   document.querySelectorAll("[data-view]").forEach(v => (v.hidden = v.dataset.view !== activeTab));
-  const desk = document.querySelector(`[data-view="${activeTab}"] .desk`), chat = $("chatPanel");
-  if (activeTab !== "slots" && chat.parentElement !== desk) { desk.prepend(chat); chat.after($("botPanel")); }   // the slot browser doesn't use chat
+  const desk = activeTab && document.querySelector(`[data-view="${activeTab}"] .desk`), chat = $("chatPanel");
+  if (desk && activeTab !== "slots" && chat.parentElement !== desk) { desk.prepend(chat); chat.after($("botPanel")); }   // the slot browser doesn't use chat
   if (OVERLAY) return;
   try { localStorage.setItem(TAB_KEY, activeTab); } catch (e) {}
   if (location.hash) history.replaceState(null, "", location.pathname + location.search);   // the tab is remembered, not put in the address
 }
 tabBtns.forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
 window.addEventListener("hashchange", () => showTab(location.hash.slice(1)));
-let startTab = location.hash.slice(1); if (!["gtb", "calls", "roller", "slots"].includes(startTab)) { try { startTab = localStorage.getItem(TAB_KEY); } catch (e) {} }
+let startTab = location.hash.slice(1); if (!["gtb", "calls", "roller", "slots"].includes(startTab)) startTab = "";   // nothing open until a tool is picked
 showTab(OVERLAY === "calls" ? "calls" : OVERLAY ? "roller" : startTab);
 renderGtb(); showFinalRead();
 
