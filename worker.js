@@ -43,6 +43,11 @@ const NEW_COLUMNS = [
   'ALTER TABLE subs ADD COLUMN thread_id INTEGER', // forum topic to post in (NULL = General)
   'ALTER TABLE chats ADD COLUMN is_forum INTEGER DEFAULT 0',
   'ALTER TABLE gws ADD COLUMN unpin_at INTEGER', // ended giveaway posts stay pinned this long
+  // giveaway log (owner's dashboard on the site): kept for good, even after /tbgw clear removes the posts
+  'ALTER TABLE gws ADD COLUMN started_at INTEGER',
+  'ALTER TABLE gws ADD COLUMN chat_title TEXT',
+  'ALTER TABLE gws ADD COLUMN chat_type TEXT',
+  'ALTER TABLE gws ADD COLUMN cleared_at INTEGER',
 ];
 
 let schemaReady = false;
@@ -82,7 +87,7 @@ export default {
       const webhook = await tg(env, 'setWebhook', {
         url: url.origin + '/tg',
         secret_token: env.WEBHOOK_SECRET,
-        allowed_updates: ['message', 'callback_query', 'my_chat_member'],
+        allowed_updates: ['message', 'channel_post', 'callback_query', 'my_chat_member'],
         drop_pending_updates: true,
       });
       // Command lists (what shows when typing "/"). First note what Telegram had for each place, then set ours.
@@ -533,7 +538,8 @@ async function pollInner(env, status) {
 
 /* ---------------- Group giveaways: /tbgw <winners> <time> ---------------- */
 // "/tbgw 5 10m" posts a giveaway with a Join button that shows how many joined. When the time is up, ToolBot
-// picks the winners at random, edits the post to show them and tags them in a reply. Times: 30s, 10m, 2h, 1h30m.
+// picks the winners at random, edits the post to show them and pins it for a moment. Works in groups and channels.
+// "/tbgw clear" (owner only) removes the ended posts; every giveaway stays in the log on the owner's site dashboard. Times: 30s, 10m, 2h, 1h30m.
 const GW_MIN_SECS = 10, GW_MAX_SECS = 24 * 3600, GW_MAX_WINNERS = 100;
 const GW_PIN_MS = 5 * 1000; // an ended giveaway (showing the winners) stays pinned for 5 seconds
 const GW_EDIT_GAP_MS = 3000; // Telegram limits edits, so the count on the post is refreshed at most every 3 seconds
@@ -562,7 +568,8 @@ function gwText(g) {
 const gwKeyboard = (g) => ({ inline_keyboard: [[{ text: `🎉 Join (${g.n})`, callback_data: 'gwj:' + g.id }]] });
 
 async function gwIsAdmin(env, msg) {
-  if (msg.sender_chat && msg.sender_chat.id === msg.chat.id) return true; // an anonymous group admin
+  if (msg.sender_chat && msg.sender_chat.id === msg.chat.id) return true; // an anonymous group admin, or a channel post
+  if (!msg.from) return false;
   if (await isAllowed(env, msg.from.id)) return true; // the bot's owner and approved users
   const r = await tg(env, 'getChatMember', { chat_id: msg.chat.id, user_id: msg.from.id });
   return r.ok && ['creator', 'administrator'].includes(r.result.status);
@@ -571,8 +578,9 @@ async function gwIsAdmin(env, msg) {
 async function gwStart(env, msg, ctx) {
   const chatId = msg.chat.id, where = msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {};
   const say = (text) => tg(env, 'sendMessage', { chat_id: chatId, ...where, parse_mode: 'HTML', text, reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
-  if (!(await gwIsAdmin(env, msg))) return say('Only group admins can start a giveaway.');
   const args = (msg.text || '').trim().split(/\s+/).slice(1);
+  if ((args[0] || '').toLowerCase() === 'clear') return gwClear(env, msg, ctx);
+  if (!(await gwIsAdmin(env, msg))) return say('Only group admins can start a giveaway.');
   const winners = Number(args.find((a) => /^\d+$/.test(a)));
   const secs = gwParseTime(args.find((a) => !/^\d+$/.test(a)));
   if (!winners || !secs) {
@@ -583,8 +591,9 @@ async function gwStart(env, msg, ctx) {
 
   const now = Date.now();
   const byName = msg.sender_chat && msg.sender_chat.id === chatId ? esc(msg.sender_chat.title || 'the admins') : gwWho(msg.from);
-  const ins = await db(env, 'INSERT INTO gws (chat_id, thread_id, winners, ends_at, secs, by_id, by_name, edited_at) VALUES (?,?,?,?,?,?,?,?)',
-    chatId, where.message_thread_id || null, winners, now + secs * 1000, secs, msg.from.id, byName, 0).run();
+  const ins = await db(env, 'INSERT INTO gws (chat_id, thread_id, winners, ends_at, secs, by_id, by_name, edited_at, started_at, chat_title, chat_type) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+    chatId, where.message_thread_id || null, winners, now + secs * 1000, secs, msg.from ? msg.from.id : null, byName, 0,
+    now, msg.chat.title || msg.chat.username || String(chatId), msg.chat.type || null).run();
   const g = { id: ins.meta.last_row_id, winners, secs, n: 0, done: 0, by_name: byName };
   const sent = await tg(env, 'sendMessage', { chat_id: chatId, ...where, parse_mode: 'HTML', text: gwText(g), reply_markup: gwKeyboard(g) });
   if (!sent.ok) { await db(env, 'DELETE FROM gws WHERE id=?', g.id).run(); return; }
@@ -592,6 +601,29 @@ async function gwStart(env, msg, ctx) {
   await tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id }); // tidy up the command if allowed
   // short giveaways may end before the next scheduled check, so end those right from here
   if (ctx && secs <= 25) ctx.waitUntil(new Promise((r) => setTimeout(r, secs * 1000)).then(() => gwEnd(env, g.id)).catch((e) => console.error('giveaway end', e)));
+}
+
+// "/tbgw clear": the bot's owner removes the ended giveaway posts in this chat (running ones stay).
+// The giveaways stay in the log on the owner's dashboard. Telegram may refuse posts older than 48 hours.
+async function gwClear(env, msg, ctx) {
+  const chatId = msg.chat.id, where = msg.message_thread_id && msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {};
+  const owner = await ownerId(env);
+  const tidyLater = (r) => { // the bot's answer disappears again after a few seconds
+    if (r && r.ok && ctx) ctx.waitUntil(new Promise((ok) => setTimeout(ok, 5000)).then(() => tg(env, 'deleteMessage', { chat_id: chatId, message_id: r.result.message_id })).catch(() => {}));
+  };
+  await tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id });
+  if (!owner || !msg.from || msg.from.id !== owner) {
+    return tidyLater(await tg(env, 'sendMessage', { chat_id: chatId, ...where, text: 'Only the owner of ToolBot can clear giveaways.' }));
+  }
+  const { results } = await db(env, 'SELECT id, msg_id FROM gws WHERE chat_id=? AND done=1 AND msg_id IS NOT NULL AND cleared_at IS NULL', chatId).all();
+  const ids = results.map((g) => g.msg_id);
+  for (let i = 0; i < ids.length; i += 100) await tg(env, 'deleteMessages', { chat_id: chatId, message_ids: ids.slice(i, i + 100) });
+  if (results.length) {
+    await db(env, 'UPDATE gws SET cleared_at=?, unpin_at=NULL WHERE chat_id=? AND done=1 AND msg_id IS NOT NULL AND cleared_at IS NULL AND id<=?',
+      Date.now(), chatId, Math.max(...results.map((g) => g.id))).run();
+  }
+  tidyLater(await tg(env, 'sendMessage', { chat_id: chatId, ...where,
+    text: results.length ? `🧹 Cleared ${results.length} giveaway ${results.length === 1 ? 'post' : 'posts'}.` : 'No giveaway posts to clear.' }));
 }
 
 async function gwJoin(env, cq, ctx) {
@@ -679,6 +711,13 @@ async function handleUpdate(u, env, ctx) {
   if (u.callback_query && String(u.callback_query.data || '').startsWith('gwj:')) return gwJoin(env, u.callback_query, ctx);
   if (u.callback_query) return onCallback(u.callback_query, env);
   if (u.message) return onMessage(u.message, env, ctx);
+  if (u.channel_post) return onChannelPost(u.channel_post, env, ctx);
+}
+
+// Posts in channels the bot is in: only /tbgw (anyone who can post in a channel is one of its admins)
+async function onChannelPost(msg, env, ctx) {
+  const cmd = (msg.text || '').trim().split(/\s+/)[0].toLowerCase();
+  if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
 }
 
 /* ---------------- Access control ---------------- */
@@ -873,11 +912,6 @@ async function onGroupMessage(msg, env, ctx) {
   if (msg.forum_topic_created) return learnTopic(env, chatId, tid, msg.forum_topic_created.name);
   if (msg.forum_topic_edited && msg.forum_topic_edited.name) return learnTopic(env, chatId, tid, msg.forum_topic_edited.name);
 
-  // Telegram's "ToolBot pinned …" notice for a giveaway post: remove it, the pinned post says it all
-  if (msg.pinned_message && msg.from && msg.from.is_bot &&
-      await db(env, 'SELECT 1 AS x FROM gws WHERE chat_id=? AND msg_id=?', chatId, msg.pinned_message.message_id).first()) {
-    return tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id });
-  }
   const cmd = (msg.text || '').trim().split(/\s+/)[0].toLowerCase();
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd !== '/here' && !cmd.startsWith('/here@')) return;
