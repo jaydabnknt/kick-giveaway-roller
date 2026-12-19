@@ -505,6 +505,14 @@ body.mod .acct { display: none; }
 .log-user span { color: #8a9099; font-size: 12px; white-space: nowrap; }
 .log-user .bn { color: #ffb3b3; font-size: 11px; }
 /* chat logs: what the mod tools database knows about this Kick user */
+.dash-item.conn-row { flex-wrap: nowrap; }
+.dash-item.conn-row .main { flex: 1 1 auto; }
+.conn-row .ic { width: 34px; height: 34px; border-radius: 4px; display: grid; place-items: center; flex: none; }
+.conn-row .ic svg { width: 18px; height: 18px; }
+.conn-row .ok { color: var(--accent); font-weight: 900; font-size: 18px; padding: 0 6px; animation: kPopIn .4s var(--ease); }
+.conn-row .main span.on { color: var(--accent); font-weight: 700; }
+.conn-msg.bad { color: #ff6b6b; }
+.conn-msg.good { color: var(--accent); }
 .log-user .ln { font-size: 11px; font-weight: 700; color: var(--accent); }
 .log-udb { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
 .log-udb span { font-size: 12px; padding: 2px 8px; border-radius: 4px; background: var(--panel-2); color: var(--muted); overflow-wrap: anywhere; }
@@ -973,6 +981,12 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     </div>
   </header>
   <div id="setLogin" hidden style="display:grid;gap:18px">
+    <section class="cp-box conn-box">
+      <h3>Connections</h3>
+      <p class="hint">Accounts proven to be yours. ToolBot's mods can see them.</p>
+      <p class="hint conn-msg" data-conn-msg hidden></p>
+      <div class="dash-list" data-conn></div>
+    </section>
     <section class="cp-box">
       <h3>Mod tools</h3>
       <p class="hint">For mods on the mod tools list. Sign in with your Kick account.</p>
@@ -1000,6 +1014,12 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       <div class="set-prof"><span class="acct-btn" id="setAv"></span><div><b id="setName"></b><span class="hint" id="setChan"></span></div></div>
       <div class="row"><button class="btn danger" id="setLeave" type="button">Remove ToolBot from my channel</button></div>
       <p class="hint" id="setLeaveMsg">The bot leaves your chat and your custom commands stop working. You can add it again any time from the home page.</p>
+    </section>
+    <section class="cp-box conn-box" data-setview="account">
+      <h3>Connections</h3>
+      <p class="hint">Accounts proven to be yours. ToolBot's mods can see them.</p>
+      <p class="hint conn-msg" data-conn-msg hidden></p>
+      <div class="dash-list" data-conn></div>
     </section>
     <section class="cp-box" data-setview="account">
       <h3>Mod tools</h3>
@@ -3390,6 +3410,80 @@ if (params.get("err") === "notmod") { document.querySelectorAll("[data-mod-err]"
 let modSess = false; try { modSess = !!localStorage.getItem("kick-mod"); } catch (e) {}
 document.querySelectorAll("[data-mod-in]").forEach(a => { a.href = BOT_URL + "/modlogin"; a.hidden = modSess; });
 document.querySelectorAll("[data-mod-open]").forEach(a => (a.hidden = !modSess));
+
+// ---------- Settings > Connections ----------
+// Anyone can log in with Kick (user:read only) to see which accounts are proven theirs: Telegram comes from
+// /connect in the Telegram bot, Discord from a Discord sign-in here. A streamer's own sign-in works too.
+if (params.has("settings") && !OVERLAY) {
+  const AS_LS = "kick-acct";
+  const ha = location.hash.match(/^#as=([\w-]+)/);
+  if (ha) { try { localStorage.setItem(AS_LS, ha[1]); } catch (e) {} history.replaceState(null, "", location.pathname + "?settings"); }
+  let atok = ""; try { atok = localStorage.getItem(AS_LS) || ""; } catch (e) {}
+  const DC_MSG = { ok: ["Discord connected ✓", "good"], cancelled: ["Discord sign-in was cancelled.", "bad"], expired: ["That took too long. Try again.", "bad"], failed: ["Discord didn't say who you are. Try again.", "bad"], full: ["The database is full.", "bad"] };
+  const dcm = DC_MSG[params.get("dc")];
+  if (params.get("dc")) history.replaceState(null, "", location.pathname + "?settings");
+  const ICONS = {
+    kick: ["#53fc18", "#0b0e0f", '<path fill="currentColor" d="M4 3h5v5h2V6h2V3h7v6h-2v2h-2v2h2v2h2v6h-7v-3h-2v-2H9v5H4z"/>'],
+    telegram: ["#2aabee", "#fff", '<path fill="currentColor" d="M21.5 4.2 2.9 11.4c-1.3.5-1.2 1.3-.2 1.6l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.3-1.5z"/>'],
+    discord: ["#5865f2", "#fff", '<path fill="currentColor" d="M19.3 5.3A16.5 16.5 0 0 0 15.2 4l-.5 1a15 15 0 0 0-5.4 0l-.5-1a16.5 16.5 0 0 0-4.1 1.3C2.1 9.2 1.4 13 1.7 16.7a16.6 16.6 0 0 0 5 2.5l1.1-1.7c-.6-.2-1.2-.5-1.7-.9l.4-.3a11.8 11.8 0 0 0 10.1 0l.4.3c-.5.4-1.1.7-1.7.9l1.1 1.7a16.5 16.5 0 0 0 5-2.5c.4-4.3-.7-8-2.1-11.4zM8.5 14.4c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm7 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/>'] };
+  const row = (kind, label, value, action) => {
+    const d = document.createElement("div"); d.className = "dash-item conn-row";
+    const [bg, fg, path] = ICONS[kind], ic = document.createElement("span"); ic.className = "ic"; ic.style.background = bg; ic.style.color = fg;
+    ic.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + path + "</svg>";
+    const main = document.createElement("div"); main.className = "main";
+    const v = document.createElement("span"); v.textContent = value || "Not connected"; if (value) v.className = "on";
+    main.append(Object.assign(document.createElement("b"), { textContent: label }), v);
+    d.append(ic, main);
+    if (value) d.append(Object.assign(document.createElement("span"), { className: "ok", textContent: "✓" }));
+    else if (action) d.append(action);
+    return d;
+  };
+  const msg = (t, cls) => document.querySelectorAll("[data-conn-msg]").forEach(p => { p.textContent = t || ""; p.className = "hint conn-msg " + (cls || ""); p.hidden = !t; });
+  async function connLoad() {
+    const tok = streamer.tok || atok, lists = document.querySelectorAll("[data-conn]");
+    if (!tok) {
+      const a = document.createElement("a"); a.className = "btn primary"; a.href = BOT_URL + "/acctlogin"; a.textContent = "Log in with Kick";
+      const r = document.createElement("div"); r.className = "row"; r.append(a);
+      const h = Object.assign(document.createElement("p"), { className: "hint", textContent: "Log in to see your connected Kick, Telegram and Discord accounts. ToolBot only gets your Kick username." });
+      lists.forEach(l => l.replaceChildren(h.cloneNode(true), r.cloneNode(true)));
+      return;
+    }
+    try {
+      const r = await fetchWithTimeout(BOT_URL + "/acct", 15000, { headers: { authorization: "Bearer " + tok } });
+      const j = await r.json().catch(() => ({}));
+      if (r.status === 401) { if (!streamer.tok) { try { localStorage.removeItem(AS_LS); } catch (e) {} atok = ""; } return connLoad(); }
+      if (!j.ok) throw new Error(j.error || "the bot answered " + r.status);
+      lists.forEach(l => {
+        const tgBtn = Object.assign(document.createElement("a"), { className: "btn primary", href: "https://t.me/LiveToolBot?start=connect", target: "_blank", rel: "noopener", textContent: "Connect" });
+        const dcBtn = Object.assign(document.createElement("button"), { type: "button", className: "btn primary", textContent: j.discordReady ? "Connect" : "Soon" });
+        dcBtn.disabled = !j.discordReady;
+        dcBtn.addEventListener("click", async () => {
+          dcBtn.disabled = true;
+          try {
+            const r2 = await fetchWithTimeout(BOT_URL + "/acct", 15000, { method: "POST", headers: { authorization: "Bearer " + tok, "content-type": "application/json" }, body: JSON.stringify({ op: "discord" }) });
+            const k = await r2.json().catch(() => ({}));
+            if (!k.ok) throw new Error(k.error || "Couldn't start the Discord sign-in.");
+            location.href = k.url;
+          } catch (e) { dcBtn.disabled = false; msg(e.message, "bad"); }
+        });
+        const items = [row("kick", "Kick", j.kick), row("telegram", "Telegram", j.telegram, tgBtn), row("discord", "Discord", j.discord, dcBtn)];
+        if (!j.telegram) items.push(Object.assign(document.createElement("p"), { className: "hint", textContent: "Telegram: tap Connect, then send /connect to @LiveToolBot and connect this same Kick account." }));
+        if (!streamer.tok) {
+          const out = Object.assign(document.createElement("button"), { type: "button", className: "btn", textContent: "Log out" });
+          out.addEventListener("click", async () => {
+            try { await fetchWithTimeout(BOT_URL + "/acct", 10000, { method: "POST", headers: { authorization: "Bearer " + atok, "content-type": "application/json" }, body: JSON.stringify({ op: "logout" }) }); } catch (e) {}
+            try { localStorage.removeItem(AS_LS); } catch (e) {} atok = ""; msg(""); connLoad();
+          });
+          const r3 = document.createElement("div"); r3.className = "row"; r3.append(out); items.push(r3);
+        }
+        l.replaceChildren(...items);
+      });
+    } catch (e) { msg("Couldn't load your connections: " + e.message, "bad"); }
+  }
+  if (dcm) msg(dcm[0], dcm[1]);
+  connLoad(); addEventListener("streamer-updated", connLoad);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) connLoad(); });   // back from Telegram after /connect
+}
 if (HOME) {
   if (streamer.tok) { $("homeAdd").hidden = true; $("homeTools").hidden = false; $("homeRoll").hidden = true; }
   if (params.get("err") === "banned") { $("homeErr").textContent = "This channel can't use ToolBot."; $("homeErr").hidden = false; history.replaceState(null, "", location.pathname); }
