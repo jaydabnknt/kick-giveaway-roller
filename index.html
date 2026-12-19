@@ -2,7 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Kick Giveaway Tools</title>
+<title>ToolBot · Giveaway roller and chat bot for Kick streamers</title>
+<meta name="description" content="Free tools for Kick streamers: a fair giveaway roller, a chat bot with custom commands, mod tools with chat logs, and a Telegram bot for live alerts and group giveaways.">
+<link rel="canonical" href="https://toolbot.live/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="ToolBot">
+<meta property="og:title" content="ToolBot · Giveaway roller and chat bot for Kick streamers">
+<meta property="og:description" content="Free tools for Kick streamers: giveaway roller, chat bot, mod tools and a Telegram bot.">
+<meta property="og:url" content="https://toolbot.live/">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <script>
 // The site lives at toolbot.live. Old addresses (toolbott.pages.dev, www.toolbot.live, the github.io copy) forward there.
@@ -3338,7 +3345,7 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(fals
 // own commands added with !tb add, its clip markers, and a way for the streamer to add the bot.
 // Home page: the bare site address. The tools live at ?tools (and still open for old links that carry other params).
 const HOME = !OVERLAY && !params.has("c") && !params.has("tools") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && !location.hash;
-if (HOME) { document.body.classList.add("home"); $("homePage").hidden = false; document.title = "ToolBot"; }
+if (HOME) { document.body.classList.add("home"); $("homePage").hidden = false; document.title = "ToolBot · Giveaway roller and chat bot for Kick streamers"; }
 $("homeAdd").href = BOT_URL + "/allow"; $("menuAdd").href = BOT_URL + "/allow";
 if (HOME) {
   if (streamer.tok) { $("homeAdd").hidden = true; $("homeTools").hidden = false; }
