@@ -335,7 +335,27 @@ body.ov .reel-box { height: calc(100vh - 170px); min-height: 240px; }
 body.ovm-giveaway .ov-info { display: block; text-align: center; font-weight: 800; font-size: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .ov-info b { color: var(--accent); }
 .ov-info:empty { display: none !important; }
-body.ovm-calls .grid, body.ovm-hunt .grid, body.ovm-alerts .grid { display: none !important; }
+body.ovm-calls .grid, body.ovm-hunt .grid, body.ovm-alerts .grid, body.ovm-stream .grid { display: none !important; }
+/* Stream overlay: Kick chat on screen plus small follow / sub notes */
+.ov-stream { display: none; }
+body.ovm-stream { padding: 0; }
+body.ovm-stream .ov-stream { display: flex; flex-direction: column; gap: 10px; height: 100vh; padding: 12px; box-sizing: border-box; font-family: Inter, system-ui, sans-serif; }
+.ovs-notes { display: grid; gap: 6px; justify-items: start; }
+.ovs-note { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px 6px 9px; border-radius: 4px; border-left: 3px solid var(--accent); background: rgba(25, 27, 31, .9); color: #eff1f3; font-size: 14px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); animation: ovsIn .6s cubic-bezier(.16, 1, .3, 1); }
+.ovs-note.out { animation: ovsOut .6s ease-in forwards; }
+.ovs-note i { font-style: normal; font-size: 12px; color: var(--accent); }
+.ovs-note b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ovs-note span { color: #b4b9bf; white-space: nowrap; }
+@keyframes ovsIn { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+@keyframes ovsOut { to { opacity: 0; transform: translateX(-24px); } }
+.ovs-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 4px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22%); mask-image: linear-gradient(to bottom, transparent, #000 22%); }
+.ovs-line { flex: none; max-width: 100%; box-sizing: border-box; padding: 5px 10px; border-radius: 4px; background: rgba(25, 27, 31, .78); color: #eff1f3; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; text-shadow: 0 1px 1px rgba(0, 0, 0, .4); animation: ovsUp .45s cubic-bezier(.16, 1, .3, 1); transition: opacity .8s ease-out; }
+.ovs-line.gone { opacity: 0; }
+@keyframes ovsUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+.ovs-line .kn { font-weight: 800; }
+.ovs-line .kb { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; margin-right: 3px; vertical-align: -2px; font: 800 9px/1 Inter, system-ui, sans-serif; color: #0b0e0f; }
+.ovs-line .ke { height: 26px; vertical-align: middle; margin: -4px 1px; }
+.ovs-line .kmention { color: inherit; font-weight: 700; text-decoration: none; pointer-events: none; }
 .ov-hunt, .ov-alert { display: none; }
 body.ovm-hunt .ov-hunt:not([hidden]) { display: grid; gap: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
 .ovh-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
@@ -1062,7 +1082,8 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       <div class="field"><label for="setOvC">Slot calls (500 × 600)</label><div class="inline"><input type="text" class="ov-link" id="setOvC" readonly><button class="btn" type="button" data-copy="setOvC">Copy</button></div></div>
       <div class="field"><label for="setOvH">Bonus hunt (500 × 700)</label><div class="inline"><input type="text" class="ov-link" id="setOvH" readonly><button class="btn" type="button" data-copy="setOvH">Copy</button></div></div>
       <div class="field"><label for="setOvA">Follow and sub alerts (800 × 300)</label><div class="inline"><input type="text" class="ov-link" id="setOvA" readonly><button class="btn" type="button" data-copy="setOvA">Copy</button></div></div>
-      <p class="hint">Alerts come straight from the bot, so they work even when the tools page is closed.</p>
+      <div class="field"><label for="setOvS">Chat and small follow / sub notes (450 × 800)</label><div class="inline"><input type="text" class="ov-link" id="setOvS" readonly><button class="btn" type="button" data-copy="setOvS">Copy</button></div></div>
+      <p class="hint">Alerts and the chat overlay come straight from Kick and the bot, so they work even when the tools page is closed. To make chat lines disappear after a minute, add <code>&amp;fade=60</code> to the end of the chat link.</p>
       <p class="hint">Guess the Balance doesn't have an overlay yet.</p>
     </section>
     <section class="cp-box" data-setview="experimental" hidden>
@@ -1685,6 +1706,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     <div class="ovh-stats" id="ovhStats"></div>
     <div class="ovh-list" id="ovhList"></div>
   </div>
+  <div class="ov-stream" id="ovStream"><div class="ovs-notes" id="ovsNotes"></div><div class="ovs-chat" id="ovsChat"></div></div>
   <div class="ov-alert" id="ovAlert" hidden><div class="ova-kind" id="ovaKind"></div><div class="ova-name" id="ovaName"></div><div class="ova-sub" id="ovaSub"></div></div>
 
   <div class="ov-calls" id="ovCalls" hidden>
@@ -1716,7 +1738,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
 (() => {
 "use strict";
 const params = new URLSearchParams(location.search);
-const OVERLAY = ["giveaway", "calls", "hunt", "alerts"].includes(params.get("overlay")) ? params.get("overlay") : null;
+const OVERLAY = ["giveaway", "calls", "hunt", "alerts", "stream"].includes(params.get("overlay")) ? params.get("overlay") : null;
 if (OVERLAY) document.body.classList.add("ov", "ovm-" + OVERLAY);
 
 // ---------- crypto randomness ----------
@@ -3276,8 +3298,19 @@ if (OVERLAY) {
     const k = { follow: ["New follower", ""], sub: ["New subscriber", ""], resub: ["Resubscribed", d.months ? `${d.months} months` : ""], gift: ["Gifted subs", d.count ? `gifted ${d.count} ${d.count === 1 ? "sub" : "subs"}` : ""] }[d.kind];
     if (!k) return; alertQ.push({ kind: k[0], name: d.name || "Someone", sub: k[1] }); showAlert();
   };
+  // Stream overlay: the same alerts as small notes that slide in at the top for a few seconds.
+  const onNote = d => {
+    if (d.t !== "a" || Date.now() - (d.at || 0) > 60000) return;
+    const k = { follow: ["+", "followed"], sub: ["★", "subscribed"], resub: ["★", d.months ? `resubscribed · ${d.months} months` : "resubscribed"], gift: ["♦", d.count ? `gifted ${d.count} ${d.count === 1 ? "sub" : "subs"}` : "gifted subs"] }[d.kind];
+    if (!k) return;
+    const n = document.createElement("div"), i = document.createElement("i"), b = document.createElement("b"), t = document.createElement("span");
+    n.className = "ovs-note"; i.textContent = k[0]; b.textContent = d.name || "Someone"; t.textContent = k[1];
+    n.append(i, b, t); $("ovsNotes").append(n);
+    while ($("ovsNotes").children.length > 3) $("ovsNotes").firstChild.remove();
+    setTimeout(() => { n.classList.add("out"); setTimeout(() => n.remove(), 700); }, 6000);
+  };
   if (key) {
-    const suffix = { calls: "-c", hunt: "-h", alerts: "-a", giveaway: "-g" }[OVERLAY], handle = { calls: onCalls, hunt: onHunt, alerts: onAlert, giveaway: onGiveaway }[OVERLAY];
+    const suffix = { calls: "-c", hunt: "-h", alerts: "-a", stream: "-a", giveaway: "-g" }[OVERLAY], handle = { calls: onCalls, hunt: onHunt, alerts: onAlert, stream: onNote, giveaway: onGiveaway }[OVERLAY];
     const topic = key + suffix;
     const es = new EventSource(`${NTFY}${topic}/sse?since=10m`);
     es.onmessage = ev => { try { const m = JSON.parse(ev.data); if (m.event === "message" && m.message) handle(JSON.parse(m.message)); } catch (e) {} };
@@ -3784,7 +3817,7 @@ if (params.has("settings")) {
     else av.textContent = (streamer.name || streamer.slug || "?").charAt(0).toUpperCase();
     $("setName").textContent = streamer.name || streamer.slug; $("setChan").textContent = "kick.com/" + streamer.slug;
     $("setOvG").value = `${ovBase}?overlay=giveaway&ch=${streamer.slug}`; $("setOvC").value = `${ovBase}?overlay=calls&ch=${streamer.slug}`;
-    $("setOvH").value = `${ovBase}?overlay=hunt&ch=${streamer.slug}`; $("setOvA").value = `${ovBase}?overlay=alerts&ch=${streamer.slug}`;
+    $("setOvH").value = `${ovBase}?overlay=hunt&ch=${streamer.slug}`; $("setOvA").value = `${ovBase}?overlay=alerts&ch=${streamer.slug}`; $("setOvS").value = `${ovBase}?overlay=stream&ch=${streamer.slug}`;
     $("setLeave").hidden = streamer.slug === "jaydab4ngnt";   // the home channel keeps the bot
     $("setExpTab").hidden = !isOwner();
     $("setExpList").replaceChildren(...(EXPERIMENTS.length ? EXPERIMENTS.map(([id, label, about, setup]) => {
@@ -4521,7 +4554,32 @@ async function raidRoom(slug) {
   if (id) { tellBotRoom(slug, id); return id; }
   return null;
 }
+// Stream overlay chat: Kick-style lines, newest at the bottom; deleted messages and banned users' lines go away.
+const OVS_MAX = 30, OVS_FADE = Math.max(0, Number(params.get("fade")) || 0) * 1000;   // &fade=60 hides lines after 60 seconds
+function ovsChat(m) {
+  const box = document.getElementById("ovsChat"); if (!box) return;
+  let d = m.data; try { if (typeof d === "string") d = JSON.parse(d); } catch (e) { return; }
+  d = d || {};
+  if (m.event === "App\\Events\\ChatMessageEvent") {
+    const s = d.sender || {}, idt = s.identity || {}, name = String(s.username || "").trim(), text = String(d.content || "");
+    if (!name || !text) return;
+    const line = document.createElement("div"); line.className = "ovs-line"; line.dataset.id = String(d.id || ""); line.dataset.user = name.toLowerCase();
+    for (const b of idt.badges || []) if (KBADGES[b.type]) { const e = document.createElement("span"); e.className = "kb"; e.style.background = KBADGES[b.type][0]; e.textContent = KBADGES[b.type][1]; line.append(e); }
+    const n = document.createElement("span"); n.className = "kn"; n.style.color = /^#[0-9a-f]{3,8}$/i.test(idt.color || "") ? idt.color : "#53fc18"; n.textContent = name;
+    const body = document.createElement("span"); kText(body, text);
+    line.append(n, ": ", body); box.append(line);
+    while (box.children.length > OVS_MAX) box.firstChild.remove();
+    if (OVS_FADE) setTimeout(() => { line.classList.add("gone"); setTimeout(() => line.remove(), 900); }, OVS_FADE);
+  } else if (m.event === "App\\Events\\MessageDeletedEvent") {
+    const id = String((d.message && d.message.id) || d.id || "");
+    if (id) box.querySelectorAll(".ovs-line").forEach(l => { if (l.dataset.id === id) l.remove(); });
+  } else if (m.event === "App\\Events\\UserBannedEvent") {
+    const u = String((d.user && (d.user.username || d.user.slug)) || "").toLowerCase();
+    if (u) box.querySelectorAll(".ovs-line").forEach(l => { if (l.dataset.user === u) l.remove(); });
+  } else if (m.event === "App\\Events\\ChatroomClearEvent") box.replaceChildren();
+}
 async function watchRaids(slug) {
+  const raids = params.get("raids") !== "0", chat = OVERLAY === "stream";
   let room = null, wait = 15000;
   while (!(room = await raidRoom(slug))) { await new Promise(r => setTimeout(r, wait)); wait = Math.min(300000, wait * 2); }
   let keys = [], fails = 0;
@@ -4535,13 +4593,16 @@ async function watchRaids(slug) {
         for (const ch of [`chatrooms.${room}.v2`, `chatrooms.${room}`]) s.send(JSON.stringify({ event: "pusher:subscribe", data: { auth: "", channel: ch } }));
       } else if (m.event === "pusher:ping") s.send(JSON.stringify({ event: "pusher:pong", data: {} }));
       else if (m.event === "pusher:error") { keys.shift(); try { s.close(); } catch (e) {} }
-      else { const r = raidFrom(m); if (r) thankRaid(slug, r); }
+      else {
+        if (chat) ovsChat(m);
+        const r = raids && raidFrom(m); if (r) thankRaid(slug, r);
+      }
     };
     s.onclose = () => setTimeout(open, Math.min(60000, 2000 * 2 ** Math.min(fails++, 5)));
   };
   open();
 }
-if (OVERLAY && params.get("ch") && params.get("raids") !== "0") watchRaids(chanSlug(params.get("ch")));
+if (OVERLAY && params.get("ch") && (params.get("raids") !== "0" || OVERLAY === "stream")) watchRaids(chanSlug(params.get("ch")));
 
 // ---------- tabs ----------
 // One chat connection serves both tabs; the Kick chat panel moves to whichever tab is showing.
