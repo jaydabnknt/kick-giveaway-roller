@@ -133,6 +133,12 @@ async function subscribeChat(env, slug = env.BOT_CHANNEL, only) {   // only: e.g
   const want = only || ["chat.message.sent", ...ALERT_EVENTS, ...String(env.EXTRA_EVENTS || "").split(",").map(x => x.trim()).filter(Boolean)];
   const got = new Set((have.data || []).map(x => x.event || x.name));
   const missing = want.filter(n => !got.has(n));
+  // ban/timeout events for the chat logs: asked for on their own, so if Kick refuses them the chat subscription still works
+  if (!got.has("moderation.banned") && !have.error) {
+    const r = await kickApp(env, "/events/subscriptions", { method: "POST", body: JSON.stringify({ broadcaster_user_id: id, method: "webhook", events: [{ name: "moderation.banned", version: 1 }] }) }).then(() => "ok").catch(e => String(e.message || e).slice(0, 300));
+    const prev = await env.STORE.get("modsub:" + slug, "json").catch(() => null);   // KV writes are scarce: only when the answer changes
+    if (!prev || prev.r !== r) await env.STORE.put("modsub:" + slug, JSON.stringify({ at: Date.now(), r })).catch(() => {});
+  }
   if (!missing.length) return { ok: true, already: true, have: have.data };
   const res = await kickApp(env, "/events/subscriptions", { method: "POST", body: JSON.stringify({ broadcaster_user_id: id, method: "webhook", events: missing.map(name => ({ name, version: 1 })) }) });
   return { ok: true, res, before: have };
@@ -189,6 +195,9 @@ function chatDb(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS shares (id TEXT PRIMARY KEY, uid INTEGER, name TEXT, color TEXT, pic TEXT, msgs TEXT, n INTEGER, by TEXT, at INTEGER)"),
     env.DB.prepare("CREATE TABLE IF NOT EXISTS rolls (id TEXT PRIMARY KEY, ch TEXT, at INTEGER, keyword TEXT, luck INTEGER, pool TEXT, n INTEGER, seed TEXT, hash TEXT, ticket INTEGER, winner TEXT)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS rolls_ch ON rolls (ch, at)"),
+    // bans and timeouts (Kick's moderation.banned event): kind "ban" | "timeout" | "unban" (seen chatting again while banned)
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS mods (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, ch TEXT, at INTEGER, until INTEGER, kind TEXT, by TEXT, reason TEXT)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS mods_uid ON mods (uid, ch, id)"),
   ]).then(async () => {   // columns added later (name colour, badges); "duplicate column" just means they're there
     for (const sql of ["ALTER TABLE users ADD COLUMN color TEXT", "ALTER TABLE msgs ADD COLUMN badges TEXT"]) await env.DB.prepare(sql).run().catch(() => {});
   }).catch(e => { dbReady = null; throw e; });
@@ -202,8 +211,29 @@ async function logChat(env, slug, ev) {
   const id = s.identity || {}, color = /^#[0-9a-f]{3,8}$/i.test(id.username_color || "") ? id.username_color : "";
   const badges = (id.badges || []).map(b => String(b.type || b.text || "").toLowerCase().replace(/[^a-z_]/g, "")).filter(Boolean).slice(0, 6).join(",");
   const q = [db.prepare("INSERT INTO msgs (uid, ch, text, at, badges) VALUES (?, ?, ?, ?, ?)").bind(uid, slug, text, at, badges)];
+  // Kick sends no unban event. If someone types while their last ban (or timeout) in this channel is still on,
+  // a mod must have lifted it: note that once. One indexed lookup per message, cheap in rows read.
+  const last = await db.prepare("SELECT kind, until FROM mods WHERE uid = ? AND ch = ? ORDER BY id DESC LIMIT 1").bind(uid, slug).first().catch(() => null);
+  if (last && (last.kind === "ban" || (last.kind === "timeout" && last.until > at + 5000))) q.push(db.prepare("INSERT INTO mods (uid, ch, at, until, kind, by, reason) VALUES (?, ?, ?, NULL, 'unban', '', '')").bind(uid, slug, at));
   if (flag("lu:" + uid, 600)) q.push(db.prepare("INSERT INTO users (uid, name, pic, first, last, color) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(uid) DO UPDATE SET name = excluded.name, pic = CASE WHEN excluded.pic = '' THEN users.pic ELSE excluded.pic END, last = excluded.last, color = CASE WHEN excluded.color = '' THEN users.color ELSE excluded.color END").bind(uid, String(s.username || "").slice(0, 40), pic, at, at, color));
   await db.batch(q);
+}
+
+// A ban or timeout in a logged channel. Kick's moderation.banned: banned_user, moderator, broadcaster,
+// metadata {reason, created_at, expires_at}; expires_at is null for a permanent ban, a time for a timeout.
+async function onBan(env, ev) {
+  const b = ev.banned_user || {}, mod = ev.moderator || {}, chan = ev.broadcaster || {}, md = ev.metadata || {};
+  const uid = Number(b.user_id), slug = normSlug(chan.channel_slug || chan.username);
+  if (!uid || !slug) return;
+  if (!(await isEnabled(env, slug)) && !(await logChans(env)).some(c => c.slug === slug)) return;
+  const db = await chatDb(env); if (!db) return;
+  const at = Date.parse(md.created_at) || Date.now(), until = Date.parse(md.expires_at) || null;
+  const pic = /^https:\/\//.test(b.profile_picture || "") ? String(b.profile_picture) : "";
+  await db.batch([
+    db.prepare("INSERT INTO mods (uid, ch, at, until, kind, by, reason) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(uid, slug, at, until, until ? "timeout" : "ban", String(mod.username || "").slice(0, 40), String(md.reason || "").slice(0, 300)),
+    // someone banned before ever typing still gets a row, so mods can look them up
+    db.prepare("INSERT INTO users (uid, name, pic, first, last, color) VALUES (?, ?, ?, ?, ?, '') ON CONFLICT(uid) DO NOTHING").bind(uid, String(b.username || "").slice(0, 40), pic, at, at),
+  ]);
 }
 
 // ---------- channels that use ToolBot ----------
@@ -549,6 +579,7 @@ export default {
       const type = req.headers.get("kick-event-type") || "";
       const fail = e => env.STORE.put("lasterror", String(e.message || e));
       if (type === "chat.message.sent") ctx.waitUntil(onChat(env, JSON.parse(body)).catch(fail));
+      else if (type === "moderation.banned") ctx.waitUntil(onBan(env, JSON.parse(body)).catch(fail));
       else if (ALERT_EVENTS.includes(type)) ctx.waitUntil(onAlert(env, type, JSON.parse(body)).catch(fail));
       else if (/raid|host/i.test(type)) ctx.waitUntil(onRaid(env, JSON.parse(body)).catch(fail));
       else ctx.waitUntil(env.STORE.put("lastevent:" + type, body.slice(0, 2000), { expirationTtl: 86400 * 7 }));
@@ -747,7 +778,15 @@ export default {
         const like = "%" + sq + "%";
         const msgs = (await db.prepare("SELECT id, ch, text, at, badges FROM msgs WHERE uid = ? AND id < ? AND (? = '' OR lower(text) LIKE ? ESCAPE '\\') ORDER BY id DESC LIMIT 100").bind(uid, before || 9e15, sq, like).all()).results;
         const count = before ? undefined : (await db.prepare("SELECT COUNT(*) AS n FROM msgs WHERE uid = ? AND (? = '' OR lower(text) LIKE ? ESCAPE '\\')").bind(uid, sq, like).first()).n;
-        return json({ ok: true, user, msgs, count, more: msgs.length === 100 });
+        // bans/timeouts in the same stretch of time as this page of messages (all of them on the last page); none while searching
+        let mods = [];
+        if (!sq) {
+          const hi = before ? ((await db.prepare("SELECT at FROM msgs WHERE id = ?").bind(before).first()) || {}).at || 9e15 : 9e15;
+          const lo = msgs.length === 100 ? msgs[msgs.length - 1].at : 0;
+          mods = (await db.prepare("SELECT id, ch, at, until, kind, by, reason FROM mods WHERE uid = ? AND at >= ? AND at < ? ORDER BY at DESC LIMIT 200").bind(uid, lo, hi).all().catch(() => ({ results: [] }))).results;
+        }
+        const modsNow = before ? undefined : (await db.prepare("SELECT ch, kind, until, at FROM mods WHERE id IN (SELECT MAX(id) FROM mods WHERE uid = ? GROUP BY ch)").bind(uid).all().catch(() => ({ results: [] }))).results;
+        return json({ ok: true, user, msgs, count, more: msgs.length === 100, mods, modsNow });
       }
       const q = String(url.searchParams.get("q") || "").trim().replace(/^@/, "").toLowerCase().replace(/[%_\\]/g, "\\$&").slice(0, 40);
       const users = (await db.prepare("SELECT uid, name, pic, first, last, color FROM users WHERE (? = '' OR lower(name) LIKE ? ESCAPE '\\') AND last < ? ORDER BY last DESC LIMIT 50").bind(q, "%" + q + "%", before || 9e15).all()).results;
