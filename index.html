@@ -3835,7 +3835,7 @@ if (params.has("settings")) {
     $("setName").textContent = streamer.name || streamer.slug; $("setChan").textContent = "kick.com/" + streamer.slug;
     $("setOvG").value = `${ovBase}?overlay=giveaway&ch=${streamer.slug}`; $("setOvC").value = `${ovBase}?overlay=calls&ch=${streamer.slug}`;
     $("setOvH").value = `${ovBase}?overlay=hunt&ch=${streamer.slug}`; $("setOvA").value = `${ovBase}?overlay=alerts&ch=${streamer.slug}`; ovsSetLink();
-    $("setLeave").hidden = streamer.slug === "jaydab4ngnt";   // the home channel keeps the bot
+    $("setLeave").hidden = $("setLeaveMsg").hidden = streamer.slug === "jaydab4ngnt";   // the home channel keeps the bot
     $("setExpTab").hidden = !isOwner();
     $("setExpList").replaceChildren(...(EXPERIMENTS.length ? EXPERIMENTS.map(([id, label, about, setup]) => {
       const row = document.createElement("label"); row.className = "dash-item sw";
