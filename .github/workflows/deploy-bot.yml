@@ -41,6 +41,12 @@ jobs:
           fi
           if [ -n "$D1" ]; then sed -i "s/D1_ID_FILLED_BY_DEPLOY/$D1/" wrangler.toml
           else echo "::warning::Could not make the D1 chat log database (the Cloudflare API token may need D1 Edit permission). Deploying without chat logs."; sed -i '/^# Chat logs for mod tools/,$d' wrangler.toml; fi
+      - name: Find the Telegram bot's database (giveaway log on the dashboard)
+        if: env.SKIP != '1'
+        run: |
+          TG=$(wrangler d1 list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.name==="toolbot-telegram");console.log(n?n.uuid:"")}catch(e){console.log("")}})')
+          if [ -n "$TG" ]; then sed -i "s/TGDB_ID_FILLED_BY_DEPLOY/$TG/" wrangler.toml
+          else echo "::warning::No toolbot-telegram database, so the dashboard has no giveaway log."; sed -i '/^# The Telegram bot.s database/,/^# end of the Telegram database block/d' wrangler.toml; fi
       - name: Deploy
         if: env.SKIP != '1'
         run: |

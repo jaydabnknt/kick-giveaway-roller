@@ -997,6 +997,22 @@ export default {
       // The dashboard lists every channel with the bot, and keeps a banned list: banned streamers can't add it.
       const op = url.pathname.slice(7), banned = (await env.STORE.get("banned", "json")) || [];
       if (op === "logout") { await env.STORE.delete("sess:" + (req.headers.get("authorization") || "").replace(/^Bearer\s+/, "")); return json({ ok: true }); }
+      if (op === "gws" || op === "gw") {   // the Telegram bot's giveaway log (never cleared)
+        if (!env.TGDB) return json({ ok: false, error: "The giveaway log isn't connected." }, 500);
+        try {
+          if (op === "gw") {   // one giveaway: everyone who joined
+            const id = Number(url.searchParams.get("id")) || 0;
+            const { results } = await env.TGDB.prepare("SELECT name, at FROM gw_entries WHERE gw_id=? ORDER BY at").bind(id).all();
+            return json({ ok: true, entries: results });
+          }
+          const before = Number(url.searchParams.get("before")) || 9e15;
+          const { results } = await env.TGDB.prepare("SELECT g.*, c.title AS ctitle FROM gws g LEFT JOIN chats c ON c.chat_id = g.chat_id WHERE g.id < ? AND g.msg_id IS NOT NULL ORDER BY g.id DESC LIMIT 50").bind(before).all();
+          const gws = results.map(g => ({ id: g.id, chat: g.chat_title || g.ctitle || String(g.chat_id), type: g.chat_type || (g.chat_id < 0 ? "group" : "private"),
+            by: g.by_name, winners: g.winners, secs: g.secs, started: g.started_at || g.ends_at - g.secs * 1000, ends: g.ends_at,
+            done: !!g.done, n: g.n, result: g.result ? JSON.parse(g.result) : [], cleared: g.cleared_at || null }));
+          return json({ ok: true, gws, more: results.length === 50 });
+        } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
+      }
       const mods = (await env.STORE.get("modaccess", "json")) || [];
       if (!["state", "ban", "unban", "modadd", "moddel"].includes(op)) return json({ ok: false, error: "not found" }, 404);
       try {

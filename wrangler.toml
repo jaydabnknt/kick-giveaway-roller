@@ -16,6 +16,14 @@ SITE_URL = "https://toolbot.live/"
 binding = "STORE"
 id = "KV_ID_FILLED_BY_DEPLOY"
 
+# The Telegram bot's database (read-only here): the owner dashboard shows its giveaway log.
+# The deploy fills in the id, or drops this block if there's no such database.
+[[d1_databases]]
+binding = "TGDB"
+database_name = "toolbot-telegram"
+database_id = "TGDB_ID_FILLED_BY_DEPLOY"
+# end of the Telegram database block
+
 # Chat logs for mod tools (free D1 database). The deploy fills in the id, or drops this block if it can't make one.
 [[d1_databases]]
 binding = "DB"
