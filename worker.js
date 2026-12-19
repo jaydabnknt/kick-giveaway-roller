@@ -535,7 +535,7 @@ async function pollInner(env, status) {
 // "/tbgw 5 10m" posts a giveaway with a Join button that shows how many joined. When the time is up, ToolBot
 // picks the winners at random, edits the post to show them and tags them in a reply. Times: 30s, 10m, 2h, 1h30m.
 const GW_MIN_SECS = 10, GW_MAX_SECS = 24 * 3600, GW_MAX_WINNERS = 100;
-const GW_PIN_MS = 5 * 60 * 1000; // an ended giveaway (showing the winners) stays pinned for 5 minutes
+const GW_PIN_MS = 5 * 1000; // an ended giveaway (showing the winners) stays pinned for 5 seconds
 const GW_EDIT_GAP_MS = 3000; // Telegram limits edits, so the count on the post is refreshed at most every 3 seconds
 
 function gwParseTime(t) {
@@ -640,9 +640,15 @@ async function gwEnd(env, id) {
   g.result = JSON.stringify(won); g.n = entries.length;
   await db(env, 'UPDATE gws SET result=?, n=?, shown=? WHERE id=?', g.result, g.n, g.n, id).run();
   await tg(env, 'editMessageText', { chat_id: g.chat_id, message_id: g.msg_id, parse_mode: 'HTML', text: gwText(g), reply_markup: { inline_keyboard: [] } });
-  // pin the post with the winners for 5 minutes (quietly; needs the "Pin messages" admin right)
+  // pin the post with the winners for a few seconds (quietly; needs the "Pin messages" admin right).
+  // gwEnd always runs inside a request that waits for it, so unpin right here; unpin_at is the backup
+  // for the scheduled checks in case that wait gets cut short.
   const pin = await tg(env, 'pinChatMessage', { chat_id: g.chat_id, message_id: g.msg_id, disable_notification: true });
-  if (pin.ok) await db(env, 'UPDATE gws SET unpin_at=? WHERE id=?', Date.now() + GW_PIN_MS, id).run();
+  if (!pin.ok) return;
+  await db(env, 'UPDATE gws SET unpin_at=? WHERE id=?', Date.now() + GW_PIN_MS, id).run();
+  await new Promise((r) => setTimeout(r, GW_PIN_MS));
+  const un = await db(env, 'UPDATE gws SET unpin_at=NULL WHERE id=? AND unpin_at IS NOT NULL', id).run();
+  if (un.meta.changes) await tg(env, 'unpinChatMessage', { chat_id: g.chat_id, message_id: g.msg_id });
 }
 
 // From the scheduled checks: end giveaways that are due, set exact timers for ones ending within the next
@@ -651,8 +657,8 @@ async function gwTick(env, windowMs) {
   const now = Date.now();
   const { results: unpin } = await db(env, 'SELECT id, chat_id, msg_id FROM gws WHERE unpin_at IS NOT NULL AND unpin_at <= ?', now).all();
   for (const g of unpin) {
-    await tg(env, 'unpinChatMessage', { chat_id: g.chat_id, message_id: g.msg_id });
-    await db(env, 'UPDATE gws SET unpin_at=NULL WHERE id=?', g.id).run();
+    const un = await db(env, 'UPDATE gws SET unpin_at=NULL WHERE id=? AND unpin_at IS NOT NULL', g.id).run();
+    if (un.meta.changes) await tg(env, 'unpinChatMessage', { chat_id: g.chat_id, message_id: g.msg_id });
   }
   const { results } = await db(env, 'SELECT id, ends_at, n, shown FROM gws WHERE done=0 AND (ends_at <= ? OR n <> shown)', now + windowMs).all();
   const later = [];
