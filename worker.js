@@ -574,11 +574,22 @@ function connectToken() {
 
 // /connect in a group: the page only opens in a private chat, so reply with a button to it. The button carries
 // a token tied to whoever sent /connect, so their reply changes to "connected" when they finish (see connectApi).
-async function connectInGroup(env, msg) {
+// someone who already finished /connect: their latest connection, else null
+const connectedAs = (env, tgId) => db(env, 'SELECT kick_name, tg_name FROM connects WHERE tg_id=? AND done=1 ORDER BY created DESC LIMIT 1', tgId).first();
+const alreadyText = (c, who) => `✅ ${who} already connected: Kick <b>${esc(c.kick_name)}</b>, Telegram <b>${esc(c.tg_name)}</b>.`;
+
+async function connectInGroup(env, msg, ctx) {
   const bot = await kvGet(env, 'bot_username');
   if (!bot || !msg.from || msg.sender_chat) return;
   const token = connectToken(), now = Date.now();
   await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id }); // the command goes away right away (needs Delete messages)
+  const done = await connectedAs(env, msg.from.id);
+  if (done) { // just say so, and tidy that away too after 10 seconds
+    const r = await tg(env, 'sendMessage', { chat_id: msg.chat.id, ...(msg.message_thread_id && msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {}),
+      parse_mode: 'HTML', text: alreadyText(done, gwWho(msg.from) + ' is') });
+    if (r.ok && ctx) ctx.waitUntil(new Promise((ok) => setTimeout(ok, CONNECT_REPLY_MS)).then(() => tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: r.result.message_id })).catch(() => {}));
+    return;
+  }
   await db(env, 'INSERT INTO connects (token, tg_id, created, g_chat) VALUES (?,?,?,?)', token, msg.from.id, now, msg.chat.id).run();
   const sent = await tg(env, 'sendMessage', { chat_id: msg.chat.id, ...(msg.message_thread_id && msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {}),
     parse_mode: 'HTML', text: `🔗 ${gwWho(msg.from)}, connecting your accounts happens in a private chat with me.`,
@@ -589,6 +600,8 @@ async function connectInGroup(env, msg) {
 async function connectStart(env, msg, fromGroup) {
   const app = await kvGet(env, 'app_url');
   await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id }); // tidy: the /connect (or /start) message goes away
+  const done = await connectedAs(env, msg.from.id);
+  if (done) return reply(env, msg.from.id, alreadyText(done, "You're"));
   if (!app) return reply(env, msg.from.id, "Connecting isn't set up yet.");
   let token = connectToken();
   const now = Date.now();
@@ -1026,7 +1039,7 @@ async function onGroupMessage(msg, env, ctx) {
 
   const cmd = (msg.text || '').trim().split(/\s+/)[0].toLowerCase();
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
-  if (cmd === '/connect' || cmd.startsWith('/connect@')) return connectInGroup(env, msg);
+  if (cmd === '/connect' || cmd.startsWith('/connect@')) return connectInGroup(env, msg, ctx);
   if (cmd !== '/here' && !cmd.startsWith('/here@')) return;
   const chat = await db(env, 'SELECT * FROM chats WHERE chat_id=?', chatId).first();
   if (!chat || chat.added_by !== msg.from.id) return; // only the person who set the bot up here
