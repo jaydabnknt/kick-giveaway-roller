@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- ToolBot gear in a flat, blocky Kick-like style: near-black field, Kick green, square-cut teeth -->
+  <rect width="512" height="512" fill="#0b0e0f"/>
+  <g transform="translate(256 256)" fill="#53fc18">
+    <!-- 8 square teeth: 4 bars, each crossing the centre -->
+    <rect x="-36" y="-176" width="72" height="352"/>
+    <rect x="-36" y="-176" width="72" height="352" transform="rotate(45)"/>
+    <rect x="-36" y="-176" width="72" height="352" transform="rotate(90)"/>
+    <rect x="-36" y="-176" width="72" height="352" transform="rotate(135)"/>
+    <!-- octagon body (hard chamfered corners, no curves) -->
+    <polygon points="-55,-133 55,-133 133,-55 133,55 55,133 -55,133 -133,55 -133,-55"/>
+  </g>
+  <!-- square hub hole -->
+  <rect x="208" y="208" width="96" height="96" fill="#0b0e0f"/>
+</svg>
