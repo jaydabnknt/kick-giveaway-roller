@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- ToolBot wrench in a flat, blocky Kick-like style: near-black field, Kick green, hard chamfered corners -->
+  <rect width="512" height="512" fill="#0b0e0f"/>
+  <g transform="translate(256 256) rotate(45)">
+    <!-- handle -->
+    <rect x="-30" y="-70" width="60" height="200" fill="#53fc18"/>
+    <!-- open-end head (top), chamfered octagon -->
+    <polygon fill="#53fc18" points="-48,-190 48,-190 84,-154 84,-96 48,-60 -48,-60 -84,-96 -84,-154"/>
+    <!-- jaw opening -->
+    <rect x="-28" y="-200" width="56" height="78" fill="#0b0e0f"/>
+    <!-- ring end (bottom), chamfered octagon with a square hole -->
+    <polygon fill="#53fc18" points="-34,112 34,112 66,144 66,184 34,216 -34,216 -66,184 -66,144"/>
+    <rect x="-22" y="142" width="44" height="44" fill="#0b0e0f"/>
+  </g>
+</svg>
