@@ -121,12 +121,16 @@ export default {
           { command: 'here', description: 'Let me post alerts in this topic' },
           { command: 'tbgw', description: 'Start a giveaway, e.g. /tbgw 5 10m' },
           { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
+          { command: 'execute', description: 'Execute someone: /execute @name, or reply with it' },
         ],
         scope: { type: 'all_chat_administrators' },
       });
       // everyone else in groups (admins get the list above instead, so /connect is in both)
       cmdSet.groups = await tg(env, 'setMyCommands', {
-        commands: [{ command: 'connect', description: 'Connect your Kick and Telegram accounts' }],
+        commands: [
+          { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
+          { command: 'execute', description: 'Execute someone: /execute @name, or reply with it' },
+        ],
         scope: { type: 'all_group_chats' },
       });
       const cmdsAfter = await cmdsIn();
@@ -661,6 +665,27 @@ async function connectApi(req, env, ctx) {
   return J(state(row));
 }
 
+/* ---------------- /execute: "/execute @name" or reply to someone with /execute ---------------- */
+async function executeCmd(env, msg) {
+  const where = msg.message_thread_id && msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {};
+  const text = msg.text || '';
+  let who = '';
+  // a tagged person: @username, or a person without a username picked from the list (text_mention)
+  for (const e of msg.entities || []) {
+    if (e.type === 'text_mention' && e.user) { who = gwWho(e.user); break; }
+    if (e.type === 'mention') { who = esc(text.substr(e.offset, e.length)); break; }
+  }
+  // else the person whose message this replies to (not the "topic created" message topics reply to by default)
+  const r = msg.reply_to_message;
+  if (!who && r && !r.forum_topic_created && (r.from || r.sender_chat)) who = r.from && !(r.sender_chat) ? gwWho(r.from) : esc(r.sender_chat.title || 'them');
+  if (!who) {
+    return tg(env, 'sendMessage', { chat_id: msg.chat.id, ...where, parse_mode: 'HTML', text: 'Tag someone or reply to their message: <code>/execute @name</code>',
+      reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+  }
+  return tg(env, 'sendMessage', { chat_id: msg.chat.id, ...where, parse_mode: 'HTML', text: `${who} has been executed!`,
+    ...(r && !r.forum_topic_created ? { reply_parameters: { message_id: r.message_id, allow_sending_without_reply: true } } : {}) });
+}
+
 /* ---------------- Group giveaways: /tbgw <winners> <time> ---------------- */
 // "/tbgw 5 10m" posts a giveaway with a Join button that shows how many joined. When the time is up, ToolBot
 // picks the winners at random, edits the post to show them and pins it for a moment. Works in groups and channels.
@@ -1040,6 +1065,7 @@ async function onGroupMessage(msg, env, ctx) {
   const cmd = (msg.text || '').trim().split(/\s+/)[0].toLowerCase();
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd === '/connect' || cmd.startsWith('/connect@')) return connectInGroup(env, msg, ctx);
+  if (cmd === '/execute' || cmd.startsWith('/execute@')) return executeCmd(env, msg);
   if (cmd !== '/here' && !cmd.startsWith('/here@')) return;
   const chat = await db(env, 'SELECT * FROM chats WHERE chat_id=?', chatId).first();
   if (!chat || chat.added_by !== msg.from.id) return; // only the person who set the bot up here
