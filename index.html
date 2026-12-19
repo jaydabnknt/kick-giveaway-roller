@@ -787,6 +787,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
 .log-find input { flex: 1; min-width: 0; }
 .log-find .meta { white-space: nowrap; }
 .kchat .kline.kmod { color: var(--muted); border-left: 3px solid #ff5c5c; background: rgb(255 92 92 / .07); padding-left: 9px; }
+.kchat .kline.kmod .kdel { text-decoration: line-through; opacity: .75; }
 .kchat .kline.kmod.kunban { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .kchat .kline.kmod b { color: #fff; font-weight: 700; }
 .log-mod-now { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 4px; background: rgb(255 92 92 / .15); color: #ff8a8a; font-size: 12px; font-weight: 700; }
@@ -2492,6 +2493,7 @@ function openSocket() {
   ws.onopen = () => { opened = true; };
   ws.onmessage = ev => {
     let msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    modReport(slugOf(S.channel), msg);
     if (msg.event === "pusher:connection_established") {
       for (const ch of [`chatrooms.${currentRoom}.v2`, `chatrooms.${currentRoom}`, `chatroom_${currentRoom}`])
         ws.send(JSON.stringify({ event: "pusher:subscribe", data: { auth: "", channel: ch } }));
@@ -4093,7 +4095,11 @@ function kModLine(x, onMention) {   // "⛔ Banned by mod: reason" / "⏱ Timed 
   const t = document.createElement("span"); t.className = "kt"; t.textContent = kTime(x.at); t.title = kStamp(x.at);
   const what = document.createElement("b");
   line.append(t, kMention(x.ch, "kch", onMention));
-  if (x.kind === "unban") { what.textContent = "✅ Ban or timeout lifted"; line.append(what, " (they chatted again)"); return line; }
+  if (x.kind === "unban") {
+    if (!x.by) { what.textContent = "✅ Ban or timeout lifted"; line.append(what, " (they chatted again)"); return line; }
+    what.textContent = x.reason === "timeout" ? "✅ Timeout removed" : "✅ Unbanned"; line.append(what, " by ", kMention(x.by, "", onMention)); return line;
+  }
+  if (x.kind === "delete") { what.textContent = "🗑 Message deleted"; line.append(what, ": "); const q = document.createElement("span"); q.className = "kdel"; kText(q, x.reason || "", onMention); line.append(q); return line; }
   what.textContent = x.kind === "ban" ? "⛔ Banned" : "⏱ Timed out for " + kDur(x.until - x.at);
   line.append(what);
   if (x.by) line.append(" by ", kMention(x.by, "", onMention));
@@ -4545,6 +4551,29 @@ if (params.has("mod") && !OVERLAY) {
 function tellBotRoom(slug, id) {
   fetchWithTimeout(BOT_URL + "/room", 10000, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ch: slug, id }) }).catch(() => {});
 }
+// Kick's webhooks only tell the bot about bans and timeouts. Unbans, removed timeouts and deleted messages only come
+// through Kick's live chat feed, so any ToolBot page watching a chat (Stream page, OBS overlays) passes them to the
+// bot for the chat logs. The bot checks each one against what it already logged and writes it once.
+const modSeen = new Map();   // Kick message id -> [user id, text], to tell the bot what a deleted message said
+function modReport(ch, m) {
+  const ev = String(m.event || "");
+  if (!ch || !/^App\\Events\\(ChatMessageEvent|UserUnbannedEvent|MessageDeletedEvent)$/.test(ev)) return;
+  let d = m.data; try { if (typeof d === "string") d = JSON.parse(d); } catch (e) { return; }
+  d = d || {};
+  if (ev.endsWith("ChatMessageEvent")) {
+    if (d.id && d.sender && d.sender.id) { modSeen.set(String(d.id), [d.sender.id, String(d.content || "")]); if (modSeen.size > 500) modSeen.delete(modSeen.keys().next().value); }
+    return;
+  }
+  let body;
+  if (ev.endsWith("UserUnbannedEvent")) {
+    const u = d.user || {}; if (!u.id) return;
+    body = { kind: "unban", uid: u.id, by: (d.unbanned_by && d.unbanned_by.username) || "" };
+  } else {
+    const x = modSeen.get(String((d.message && d.message.id) || d.id || "")); if (!x) return;
+    body = { kind: "delete", uid: x[0], text: x[1] };
+  }
+  fetchWithTimeout(BOT_URL + "/modevent", 15000, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ch, ...body }) }).catch(() => {});
+}
 function raidFrom(msg) {
   const ev = String(msg.event || "");
   if (ev.startsWith("pusher") || !/host|raid/i.test(ev)) return null;
@@ -4606,6 +4635,7 @@ async function watchRaids(slug) {
     let s; try { s = new WebSocket(pusherUrl(keys[0])); } catch (e) { setTimeout(open, 30000); return; }
     s.onmessage = ev => {
       let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      modReport(slug, m);
       if (m.event === "pusher:connection_established") {
         fails = 0;
         for (const ch of [`chatrooms.${room}.v2`, `chatrooms.${room}`]) s.send(JSON.stringify({ event: "pusher:subscribe", data: { auth: "", channel: ch } }));
@@ -4620,7 +4650,7 @@ async function watchRaids(slug) {
   };
   open();
 }
-if (OVERLAY && params.get("ch") && (params.get("raids") !== "0" || OVERLAY === "stream")) watchRaids(chanSlug(params.get("ch")));
+if (OVERLAY && params.get("ch")) watchRaids(chanSlug(params.get("ch")));
 
 // ---------- tabs ----------
 // One chat connection serves both tabs; the Kick chat panel moves to whichever tab is showing.
