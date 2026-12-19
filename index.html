@@ -1084,6 +1084,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       <div class="field"><label for="setOvH">Bonus hunt (500 × 700)</label><div class="inline"><input type="text" class="ov-link" id="setOvH" readonly><button class="btn" type="button" data-copy="setOvH">Copy</button></div></div>
       <div class="field"><label for="setOvA">Follow and sub alerts (800 × 300)</label><div class="inline"><input type="text" class="ov-link" id="setOvA" readonly><button class="btn" type="button" data-copy="setOvA">Copy</button></div></div>
       <div class="field"><label for="setOvS">Chat and small follow / sub notes (1920 × 1080, full screen)</label><div class="inline"><input type="text" class="ov-link" id="setOvS" readonly><button class="btn" type="button" data-copy="setOvS">Copy</button></div></div>
+      <div class="field"><label for="setOvLines">Chat messages on screen before the oldest fades out</label><input type="number" id="setOvLines" min="1" max="30" step="1" value="10" inputmode="numeric" style="max-width:110px"><p class="hint">The link above changes when you change this. Copy it again and paste it into the Browser source in OBS.</p></div>
       <p class="hint">Alerts and the chat overlay come straight from Kick and the bot, so they work even when the tools page is closed. The chat sits bottom-left. Add these to the end of the chat link: <code>&amp;size=130</code> makes it 30% bigger (<code>&amp;size=80</code> smaller), <code>&amp;side=right</code> puts it on the right, <code>&amp;fade=60</code> hides lines after a minute.</p>
       <p class="hint">Guess the Balance doesn't have an overlay yet.</p>
     </section>
@@ -3144,6 +3145,19 @@ const saveOv = () => { if (OVERLAY) return; try { localStorage.setItem(OV_LS, JS
 saveOv();
 const NTFY = "https://ntfy.sh/";
 const ovBase = location.href.split(/[?#]/)[0];
+// Settings → OBS: the chat overlay link carries how many chat messages stay on screen (&lines=)
+const OVS_LS = "kick-ovs-lines";
+function ovsLines() { let n = 10; try { n = Number(localStorage.getItem(OVS_LS)) || 10; } catch (e) {} return Math.min(30, Math.max(1, Math.round(n))); }
+function ovsSetLink() {
+  const inp = document.getElementById("setOvLines"), out = document.getElementById("setOvS"); if (!inp || !out) return;
+  if (document.activeElement !== inp) inp.value = ovsLines();
+  out.value = streamer && streamer.slug ? `${ovBase}?overlay=stream&ch=${streamer.slug}&lines=${ovsLines()}` : "";
+}
+if (!OVERLAY) document.getElementById("setOvLines").addEventListener("input", e => {
+  const n = Math.round(Number(e.target.value));
+  if (n >= 1 && n <= 30) { try { localStorage.setItem(OVS_LS, String(n)); } catch (x) {} ovsSetLink(); }
+});
+if (!OVERLAY) document.getElementById("setOvLines").addEventListener("change", e => { e.target.value = ovsLines(); ovsSetLink(); });
 const chanSlug = v => String(v || "").trim().toLowerCase().replace(/^.*kick\.com\//, "").replace(/^@/, "").replace(/[^a-z0-9_-]/g, "");
 function chanKey(slug) {             // stable, non-obvious topic name per channel (two 32-bit FNV-1a hashes)
   let out = "kgc";
@@ -3818,7 +3832,7 @@ if (params.has("settings")) {
     else av.textContent = (streamer.name || streamer.slug || "?").charAt(0).toUpperCase();
     $("setName").textContent = streamer.name || streamer.slug; $("setChan").textContent = "kick.com/" + streamer.slug;
     $("setOvG").value = `${ovBase}?overlay=giveaway&ch=${streamer.slug}`; $("setOvC").value = `${ovBase}?overlay=calls&ch=${streamer.slug}`;
-    $("setOvH").value = `${ovBase}?overlay=hunt&ch=${streamer.slug}`; $("setOvA").value = `${ovBase}?overlay=alerts&ch=${streamer.slug}`; $("setOvS").value = `${ovBase}?overlay=stream&ch=${streamer.slug}`;
+    $("setOvH").value = `${ovBase}?overlay=hunt&ch=${streamer.slug}`; $("setOvA").value = `${ovBase}?overlay=alerts&ch=${streamer.slug}`; ovsSetLink();
     $("setLeave").hidden = streamer.slug === "jaydab4ngnt";   // the home channel keeps the bot
     $("setExpTab").hidden = !isOwner();
     $("setExpList").replaceChildren(...(EXPERIMENTS.length ? EXPERIMENTS.map(([id, label, about, setup]) => {
@@ -4558,7 +4572,7 @@ async function raidRoom(slug) {
 // Stream overlay chat: Kick-style lines, newest at the bottom; deleted messages and banned users' lines go away.
 if (OVERLAY === "stream" && params.get("side") === "right") document.body.classList.add("ovs-right");   // &side=right puts it on the right
 if (OVERLAY === "stream" && Number(params.get("size")) >= 50 && Number(params.get("size")) <= 300) document.getElementById("ovStream").style.fontSize = 22 * Number(params.get("size")) / 100 + "px";   // &size=130 makes it 30% bigger
-const OVS_MAX = 30, OVS_FADE = Math.max(0, Number(params.get("fade")) || 0) * 1000;   // &fade=60 hides lines after 60 seconds
+const OVS_MAX = Math.min(30, Math.max(1, Math.round(Number(params.get("lines"))) || 10)), OVS_FADE = Math.max(0, Number(params.get("fade")) || 0) * 1000;   // &fade=60 hides lines after 60 seconds
 function ovsChat(m) {
   const box = document.getElementById("ovsChat"); if (!box) return;
   let d = m.data; try { if (typeof d === "string") d = JSON.parse(d); } catch (e) { return; }
@@ -4571,7 +4585,8 @@ function ovsChat(m) {
     const n = document.createElement("span"); n.className = "kn"; n.style.color = /^#[0-9a-f]{3,8}$/i.test(idt.color || "") ? idt.color : "#53fc18"; n.textContent = name;
     const body = document.createElement("span"); kText(body, text);
     line.append(n, ": ", body); box.append(line);
-    while (box.children.length > OVS_MAX) box.firstChild.remove();
+    const live = [...box.children].filter(l => !l.classList.contains("gone"));
+    for (const old of live.slice(0, Math.max(0, live.length - OVS_MAX))) { old.classList.add("gone"); setTimeout(() => old.remove(), 900); }
     if (OVS_FADE) setTimeout(() => { line.classList.add("gone"); setTimeout(() => line.remove(), 900); }, OVS_FADE);
   } else if (m.event === "App\\Events\\MessageDeletedEvent") {
     const id = String((d.message && d.message.id) || d.id || "");
