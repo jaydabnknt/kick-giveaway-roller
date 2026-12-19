@@ -504,6 +504,13 @@ body.mod .acct { display: none; }
 .log-user b { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
 .log-user span { color: #8a9099; font-size: 12px; white-space: nowrap; }
 .log-user .bn { color: #ffb3b3; font-size: 11px; }
+/* chat logs: what the mod tools database knows about this Kick user */
+.log-user .ln { font-size: 11px; font-weight: 700; color: var(--accent); }
+.log-udb { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; }
+.log-udb span { font-size: 12px; padding: 2px 8px; border-radius: 4px; background: var(--panel-2); color: var(--muted); overflow-wrap: anywhere; }
+.log-udb span b { color: var(--fg); font-weight: 700; }
+.log-udb a { color: inherit; text-decoration: none; }
+.log-udb .v { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 700; }
 .log-user .bn.on { color: #fff; }
 .log-av { flex: none; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: #24272c; display: grid; place-items: center; font: 700 13px var(--mono); color: var(--accent); }
 .log-av.big { width: 44px; height: 44px; font-size: 18px; }
@@ -4072,7 +4079,9 @@ if (params.has("mod") && !OVERLAY) {
       const rows = j.users.map(u => {
         const b = document.createElement("button"); b.type = "button"; b.className = "log-user";
         const n = document.createElement("b"); n.textContent = u.name; if (u.color) n.style.color = u.color; const t = document.createElement("span"); t.textContent = seen(u.last);
-        b.append(avatar(u), n); const mc = modChip(u.mod); if (mc) b.append(mc); b.append(t);
+        b.append(avatar(u), n); const mc = modChip(u.mod); if (mc) b.append(mc);
+        const ue = udbFor(u.name); if (ue) { const l = document.createElement("span"); l.className = "ln"; l.textContent = ue.verified ? "✓ linked" : "linked"; l.title = "In the database"; b.append(l); }
+        b.append(t);
         b.addEventListener("click", () => { logStack = []; logUid = 0; logOpen(u.uid); }); return b;
       });
       if (more) $("logUsers").append(...rows);
@@ -4137,6 +4146,21 @@ if (params.has("mod") && !OVERLAY) {
       if (navigator.clipboard) navigator.clipboard.writeText(url).catch(() => {});
     } catch (e) { alert("Couldn't make the link: " + e.message); pickUi(); }
   });
+  // The mod tools database, matched to chat log users by Kick name: their Telegram, Discord and Stake show in the logs too
+  const nk = s => String(s || "").trim().replace(/^@/, "").toLowerCase().replace(/-/g, "_");
+  const udbFor = name => entries.find(e => e.kick && nk(e.kick) === nk(name));
+  function udbLinks(e) {
+    const d = document.createElement("div"); d.className = "log-udb";
+    if (e.verified) { const v = document.createElement("span"); v.className = "v"; v.textContent = "✓ Verified"; v.title = "Proved both accounts with /connect on Telegram"; d.append(v); }
+    const tgv = e.telegram ? (/^\d+$/.test(e.telegram) ? "id " + e.telegram : "@" + e.telegram) : "";
+    for (const [label, val, href] of [["Telegram", tgv, e.telegram && !/^\d+$/.test(e.telegram) ? "https://t.me/" + encodeURIComponent(e.telegram) : ""], ["Discord", e.discord], ["Stake", e.stake]]) {
+      if (!val) continue;
+      const sp = document.createElement("span"), b = document.createElement("b"); b.textContent = val;
+      if (href) { const a = document.createElement("a"); a.href = href; a.target = "_blank"; a.rel = "noopener"; a.append(label + " ", b); sp.append(a); } else sp.append(label + " ", b);
+      d.append(sp);
+    }
+    return d.childElementCount ? d : null;
+  }
   let logStack = [];
   async function logOpenName(name) {   // from a tapped @name
     try {
@@ -4162,6 +4186,7 @@ if (params.has("mod") && !OVERLAY) {
         n.textContent = j.user.name; if (j.user.color) n.style.color = j.user.color; m.className = "meta"; m.textContent = (j.count || 0) + " messages · first seen " + stamp(j.user.first);
         const pb = document.createElement("button"); pb.type = "button"; pb.className = "btn"; pb.id = "logPick"; pb.addEventListener("click", () => { if (picking) pickReset(); else { picking = true; $("logShareOut").hidden = true; pickUi(); } });
         info.append(n, m);
+        const ue = udbFor(j.user.name), ul = ue && udbLinks(ue); if (ul) info.append(ul);
         for (const x of j.modsNow || []) {   // still banned, or timed out right now, in a channel
           if (!(x.kind === "ban" || (x.kind === "timeout" && x.until > Date.now()))) continue;
           const c = document.createElement("div"); c.className = "log-mod-now";
@@ -4262,7 +4287,8 @@ if (params.has("mod") && !OVERLAY) {
     mtabs.forEach(x => x.setAttribute("aria-selected", String(x === b)));
     document.querySelectorAll("[data-mpanel]").forEach(p => (p.hidden = p.dataset.mpanel !== b.dataset.mtab));
     if (b.dataset.mtab === "find") $("udbQ").focus();
-    if (b.dataset.mtab === "logs") { if (!$("logChansView").hidden) chanLoad(); else if ($("logUserView").hidden) logList(false); return; }
+    if (b.dataset.mtab === "logs") { udbLoad();   // fresh database, so new /connect links show
+      if (!$("logChansView").hidden) chanLoad(); else if ($("logUserView").hidden) logList(false); return; }
     if (b.dataset.mtab === "links") { shareListLoad(); return; }
     udbLoad();   // pick up what other mods added
   }));
