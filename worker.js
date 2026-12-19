@@ -219,6 +219,9 @@ function chatDb(env) {
     env.DB.prepare("CREATE TABLE IF NOT EXISTS mods (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, ch TEXT, at INTEGER, until INTEGER, kind TEXT, by TEXT, reason TEXT)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS mods_uid ON mods (uid, ch, id)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS mods_ch ON mods (ch, id)"),
+    // ideas from the site's Feedback page (no sign-in; ip is a salted hash, only used to slow down spam)
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, idea TEXT, at INTEGER, ip TEXT)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS feedback_ip ON feedback (ip, at)"),
   ]).then(async () => {   // columns added later (name colour, badges); "duplicate column" just means they're there
     for (const sql of ["ALTER TABLE users ADD COLUMN color TEXT", "ALTER TABLE msgs ADD COLUMN badges TEXT"]) await env.DB.prepare(sql).run().catch(() => {});
   }).catch(e => { dbReady = null; throw e; });
@@ -828,6 +831,24 @@ export default {
       const chans = [...bot.map(c => ({ slug: c.slug, bot: true, at: c.since || 0 })), ...extra.filter(c => !bot.some(x => x.slug === c.slug)).map(c => ({ slug: c.slug, bot: false, at: c.at, by: c.by }))];
       return json({ ok: true, chans });
     }
+    // The site's Feedback page: anyone sends a name and an idea. Jay reads them on the Admin page.
+    if (url.pathname === "/feedback" && req.method === "POST") {
+      if (!fromSite(req, env)) return json({ ok: false, error: "not allowed" }, 403);
+      const db = await chatDb(env); if (!db) return json({ ok: false, error: "Feedback isn't set up yet." }, 503);
+      const b = await req.json().catch(() => ({}));
+      if (b.website) return json({ ok: true });   // the hidden field only bots fill in
+      const name = String(b.name || "").replace(/\s+/g, " ").trim().slice(0, 40), idea = String(b.idea || "").replace(/\r/g, "").trim().slice(0, 1000);
+      if (!name) return json({ ok: false, error: "Type your name." }, 400);
+      if (idea.length < 3) return json({ ok: false, error: "Type your idea." }, 400);
+      const ip = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("toolbot-feedback:" + (req.headers.get("cf-connecting-ip") || "")))).slice(0, 16);
+      const now = Date.now();
+      const mine = (await db.prepare("SELECT COUNT(*) AS n FROM feedback WHERE ip = ? AND at > ?").bind(ip, now - 10 * 60000).first()).n;
+      if (mine >= 3) return json({ ok: false, error: "Thanks! That's a lot of ideas at once. Try again in a few minutes." }, 429);
+      const today = (await db.prepare("SELECT COUNT(*) AS n FROM feedback WHERE at > ?").bind(now - 86400000).first()).n;
+      if (today >= 300) return json({ ok: false, error: "Too many ideas today. Try again tomorrow." }, 429);
+      await db.prepare("INSERT INTO feedback (name, idea, at, ip) VALUES (?, ?, ?, ?)").bind(name, idea, now, ip).run();
+      return json({ ok: true });
+    }
     // Settings > Connections: which accounts are proven to be this Kick user's, and connecting Discord.
     if (url.pathname === "/acct") {
       const me = await acctSession(req, env); if (!me) return json({ ok: false, error: "signin" }, 401);
@@ -1078,6 +1099,13 @@ export default {
       // The dashboard lists every channel with the bot, and keeps a banned list: banned streamers can't add it.
       const op = url.pathname.slice(7), banned = (await env.STORE.get("banned", "json")) || [];
       if (op === "logout") { await env.STORE.delete("sess:" + (req.headers.get("authorization") || "").replace(/^Bearer\s+/, "")); return json({ ok: true }); }
+      if (op === "feedback" || op === "fbdel") {   // ideas from the Feedback page
+        const db = await chatDb(env); if (!db) return json({ ok: false, error: "No database." }, 500);
+        if (op === "fbdel") await db.prepare("DELETE FROM feedback WHERE id = ?").bind(Number(b.id) || 0).run();
+        const before = Number(url.searchParams.get("before")) || 9e15;
+        const { results } = await db.prepare("SELECT id, name, idea, at FROM feedback WHERE id < ? ORDER BY id DESC LIMIT 100").bind(before).all();
+        return json({ ok: true, feedback: results, more: results.length === 100 });
+      }
       if (op === "gws" || op === "gw") {   // the Telegram bot's giveaway log (never cleared)
         if (!env.TGDB) return json({ ok: false, error: "The giveaway log isn't connected." }, 500);
         try {
