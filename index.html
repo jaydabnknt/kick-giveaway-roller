@@ -554,7 +554,12 @@ a.feat:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
 /* Owner dashboard (?admin) */
 body.admin > .wrap:not(#adminPage) { display: none !important; }
 #adminPage { max-width: 760px; }
-#dbBody[hidden] { display: none !important; }
+#dbBody[hidden], #dbKick[hidden], #dbGw[hidden] { display: none !important; }
+.gw-win { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 4px; }
+.gw-win i { font-style: normal; font-size: 12.5px; font-weight: 700; padding: 2px 8px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); overflow-wrap: anywhere; }
+.gw-tag { font: 700 11px var(--mono); padding: 1px 7px; border-radius: 99px; margin-left: 6px; vertical-align: 2px; background: color-mix(in srgb, currentColor 14%, transparent); }
+.dash-item .main .gw-tag.live { color: var(--accent); font-size: 11px; }
+.dash-item .main .gw-tag { font-size: 11px; }
 .dash-list { display: grid; gap: 8px; }
 .dash-item { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 .dash-item .main { flex: 1 1 180px; min-width: 0; display: grid; gap: 2px; }
@@ -934,6 +939,11 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
   <div id="dbBanned" class="dash-list"></div>
 </dialog>
 
+<dialog id="dbGwDlg" class="dlg">
+  <div class="dlg-head"><h3 id="dbGwDlgTitle">Joined</h3><button class="btn" type="button" id="dbGwDlgClose">Close</button></div>
+  <div id="dbGwPeople" class="dash-list"></div>
+</dialog>
+
 <div class="wrap" id="settingsPage" hidden>
   <header class="top">
     <div class="brand">
@@ -1007,6 +1017,19 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     <p class="cp-err" id="dbErr" hidden></p>
   </section>
   <div id="dbBody" hidden style="display:grid;gap:18px">
+    <div class="tabs" id="dbTabs" role="tablist">
+      <button type="button" role="tab" data-t="kick" aria-selected="true">Kick</button>
+      <button type="button" role="tab" data-t="gw" aria-selected="false">Telegram giveaways</button>
+    </div>
+    <div id="dbGw" hidden style="display:grid;gap:18px">
+      <section class="cp-box">
+        <h3>Giveaways <span class="badge" id="dbGwCount"></span></h3>
+        <p class="hint">Every /tbgw giveaway in your groups and channels. These stay here even after /tbgw clear.</p>
+        <div id="dbGws" class="dash-list"></div>
+        <div class="row" id="dbGwMoreRow" hidden><button class="btn" type="button" id="dbGwMore">Show older</button></div>
+      </section>
+    </div>
+    <div id="dbKick" style="display:grid;gap:18px">
     <section class="cp-box">
       <h3>Streamers using the bot <span class="badge" id="dbChanCount"></span></h3>
       <div id="dbChans" class="dash-list"></div>
@@ -1031,6 +1054,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       </form>
       <p class="hint" id="dbMsg" hidden></p>
     </section>
+    </div>
   </div>
 </div>
 
@@ -3691,9 +3715,62 @@ if (params.has("admin")) {
   $("dbBannedOpen").addEventListener("click", () => $("dbBannedDlg").showModal());
   $("dbBannedClose").addEventListener("click", () => $("dbBannedDlg").close());
   $("dbBannedDlg").addEventListener("click", e => { if (e.target === $("dbBannedDlg")) $("dbBannedDlg").close(); });
+  // Telegram giveaways log (from the Telegram bot's database; never cleared)
+  const TAB_LS = "kick-admin-tab";
+  const gwTxt = html => { const t = document.createElement("template"); t.innerHTML = String(html || ""); return t.content.textContent.trim(); };
+  const gwDur = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = s % 60; return [h && h + "h", m && m + "m", x && x + "s"].filter(Boolean).join(" ") || "0s"; };
+  const gwWhen = t => new Date(t).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  let gwLast = 0, gwLoaded = false, gwCount = 0;
+  const gwItem = g => {
+    const running = !g.done;
+    const title = g.chat + " · " + g.winners + (g.winners === 1 ? " winner" : " winners") + " · " + gwDur(g.secs);
+    const sub = [g.type === "channel" ? "Channel" : "Group", "started by " + gwTxt(g.by), gwWhen(g.started) + " (" + ago(g.started) + ")", g.n + " joined"].join(" · ");
+    const d = item(title, sub, g.n ? [btn("Joined (" + g.n + ")", () => gwPeople(g))] : []);
+    const b = d.querySelector(".main b"), tag = document.createElement("span");
+    tag.className = "gw-tag " + (running ? "live" : g.cleared ? "gone" : ""); tag.textContent = running ? "Running" : g.cleared ? "Post cleared" : "Ended";
+    b.append(tag);
+    if (!running) {
+      const w = document.createElement("div"); w.className = "gw-win";
+      if (g.result.length) g.result.forEach((r, i) => { const x = document.createElement("i"); x.textContent = "🏆 " + (i + 1) + ". " + gwTxt(r); w.append(x); });
+      else { const x = document.createElement("span"); x.textContent = "No winners: nobody joined."; w.append(x); }
+      d.querySelector(".main").append(w);
+    }
+    return d;
+  };
+  async function gwPeople(g) {
+    $("dbGwDlgTitle").textContent = g.n + " joined · " + g.chat;
+    $("dbGwPeople").replaceChildren(empty("Loading…")); $("dbGwDlg").showModal();
+    try {
+      const j = await api("gw?id=" + g.id), won = new Set(g.result.map(gwTxt));
+      $("dbGwPeople").replaceChildren(...(j.entries.length ? j.entries.map(e => { const n = gwTxt(e.name); return item((won.has(n) ? "🏆 " : "") + n, "Joined " + gwWhen(e.at), []); }) : [empty("Nobody joined.")]));
+    } catch (e) { if (e.message !== "signin") $("dbGwPeople").replaceChildren(empty("Couldn't load: " + e.message)); }
+  }
+  async function gwLoad(more) {
+    if (!more) { gwLast = 0; gwCount = 0; $("dbGws").replaceChildren(empty("Loading…")); }
+    try {
+      const j = await api("gws" + (more && gwLast ? "?before=" + gwLast : ""));
+      if (!more) $("dbGws").replaceChildren();
+      j.gws.forEach(g => $("dbGws").append(gwItem(g)));
+      gwCount += j.gws.length; gwLast = j.gws.length ? j.gws[j.gws.length - 1].id : gwLast;
+      if (!gwCount) $("dbGws").replaceChildren(empty("No giveaways yet. Type /tbgw 5 10m in a group or channel with @LiveToolBot."));
+      $("dbGwCount").textContent = gwCount ? gwCount + (j.more ? "+" : "") : "";
+      $("dbGwMoreRow").hidden = !j.more; gwLoaded = true;
+    } catch (e) { if (e.message !== "signin" && !more) $("dbGws").replaceChildren(empty("Couldn't load the giveaways: " + e.message)); }
+  }
+  $("dbGwMore").addEventListener("click", async () => { $("dbGwMore").disabled = true; await gwLoad(true); $("dbGwMore").disabled = false; });
+  $("dbGwDlgClose").addEventListener("click", () => $("dbGwDlg").close());
+  $("dbGwDlg").addEventListener("click", e => { if (e.target === $("dbGwDlg")) $("dbGwDlg").close(); });
+  const dbTab = t => {
+    document.querySelectorAll("#dbTabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.t === t)));
+    $("dbKick").hidden = t !== "kick"; $("dbGw").hidden = t !== "gw";
+    try { localStorage.setItem(TAB_LS, t); } catch (e) {}
+    if (t === "gw") gwLoad();   // fresh every time the tab is opened
+  };
+  document.querySelectorAll("#dbTabs button").forEach(b => b.addEventListener("click", () => dbTab(b.dataset.t)));
+  let tab0 = "kick"; try { tab0 = localStorage.getItem(TAB_LS) === "gw" ? "gw" : "kick"; } catch (e) {}
   $("dbLogout").addEventListener("click", async () => { try { await api("logout", {}); } catch (e) {} try { localStorage.removeItem(SESS_LS); } catch (e) {} sess = ""; showLogin(); });
   if (!sess) showLogin();
-  else api("state").then(render).catch(e => { if (e.message !== "signin") showLogin("Couldn't reach ToolBot right now."); });
+  else api("state").then(d => { render(d); dbTab(tab0); }).catch(e => { if (e.message !== "signin") showLogin("Couldn't reach ToolBot right now."); });
 }
 
 // ---------- Kick-style chat lines (mod tools chat logs and public shared logs) ----------
