@@ -713,6 +713,10 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
 .log-find { display: flex; align-items: center; gap: 10px; animation: kDropIn .45s var(--ease, cubic-bezier(.16,1,.3,1)) both; }
 .log-find input { flex: 1; min-width: 0; }
 .log-find .meta { white-space: nowrap; }
+.kchat .kline.kmod { color: var(--muted); border-left: 3px solid #ff5c5c; background: rgb(255 92 92 / .07); padding-left: 9px; }
+.kchat .kline.kmod.kunban { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.kchat .kline.kmod b { color: #fff; font-weight: 700; }
+.log-mod-now { display: inline-block; margin-top: 4px; padding: 2px 8px; border-radius: 4px; background: rgb(255 92 92 / .15); color: #ff8a8a; font-size: 12px; font-weight: 700; }
 .kline mark { background: rgba(83,252,24,.28); color: inherit; border-radius: 2px; padding: 0 1px; }
 </style>
 <script>
@@ -3676,10 +3680,25 @@ function kText(el, text, onMention) {   // chat text with Kick emotes ([emote:id
   }
   if (i < text.length) plain(text.slice(i));
 }
+const kDur = ms => { const m = Math.round(ms / 60000); return m < 60 ? m + " min" : m < 2880 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " days"; };
+function kModLine(x, onMention) {   // "⛔ Banned by mod: reason" / "⏱ Timed out for 10 min by mod" / "✅ Ban lifted"
+  const line = document.createElement("div"); line.className = "kline kmod" + (x.kind === "unban" ? " kunban" : "");
+  const t = document.createElement("span"); t.className = "kt"; t.textContent = kTime(x.at); t.title = kStamp(x.at);
+  const what = document.createElement("b");
+  line.append(t, kMention(x.ch, "kch", onMention));
+  if (x.kind === "unban") { what.textContent = "✅ Ban or timeout lifted"; line.append(what, " (they chatted again)"); return line; }
+  what.textContent = x.kind === "ban" ? "⛔ Banned" : "⏱ Timed out for " + kDur(x.until - x.at);
+  line.append(what);
+  if (x.by) line.append(" by ", kMention(x.by, "", onMention));
+  if (x.reason) line.append(": " + x.reason);
+  if (x.kind === "timeout") line.append(x.until > Date.now() ? " · until " + kStamp(x.until) : " · ended " + kTime(x.until));
+  return line;
+}
 function kickLines(msgs, user, onMention) {   // msgs oldest first; a divider for each day, like Kick chat
   const out = [], color = user && user.color || "#53fc18", uname = (user ? user.name : "?").replace(/^@/, ""); let day = "";
   for (const x of msgs) {
     const d = kDay(x.at); if (d !== day) { day = d; const dv = document.createElement("div"); dv.className = "kday"; dv.textContent = d; out.push(dv); }
+    if (x.kind) { out.push(kModLine(x, onMention)); continue; }   // a ban, timeout or lifted ban (mod tools only)
     const line = document.createElement("div"); line.className = "kline"; if (x.id) line.dataset.id = x.id;
     const t = document.createElement("span"); t.className = "kt"; t.textContent = kTime(x.at); t.title = kStamp(x.at);
     line.append(t, kMention(x.ch, "kch", onMention));
@@ -3904,7 +3923,7 @@ if (params.has("mod") && !OVERLAY) {
       $("logMore").hidden = !j.more;
     } catch (e) { if (e.message !== "signin" && seq === logSeq) logErr("Couldn't load the logs: " + e.message); }
   }
-  let logUser = null, logMsgs = [];
+  let logUser = null, logMsgs = [], logMods = [];
   let picking = false; const picked = new Set();
   let findTerm = "";
   // marks every place the search words appear in a line's message text
@@ -3920,7 +3939,8 @@ if (params.has("mod") && !OVERLAY) {
     }
   }
   function logDraw() {   // oldest at the top, newest at the bottom
-    const out = kickLines(logMsgs.slice().reverse(), logUser, logOpenName);
+    const all = logMsgs.concat(logMods).sort((a, b) => a.at - b.at || (a.kind ? 1 : -1));   // messages and bans/timeouts, oldest first
+    const out = kickLines(all, logUser, logOpenName);
     for (const l of out) {
       if (l.dataset.id && picked.has(Number(l.dataset.id))) l.classList.add("sel");
       if (findTerm && l.classList.contains("kline")) markFind(l.lastElementChild, findTerm);
@@ -3972,7 +3992,7 @@ if (params.has("mod") && !OVERLAY) {
     const box = $("logMsgs");
     if (!more && !back && !refind && logUid && logUid !== uid) logStack.push(logUid);
     if (!more && !refind) { findTerm = ""; $("logFindQ").value = ""; $("logFindN").textContent = ""; const f = $("logFind"); f.style.animation = "none"; void f.offsetWidth; f.style.animation = ""; }   // a new person: empty search, and it drops in again
-    if (!more) { $("logSeg").hidden = true; picking = false; picked.clear(); $("logShareBar").hidden = true; $("logShareOut").hidden = true; $("logMsgs").classList.remove("picking"); logUid = uid; $("logBack").textContent = logStack.length ? "← Back" : "← All users"; msgCursor = 0; logMsgs = []; if (!refind) logUser = null; $("logUsersView").hidden = true; $("logUserView").hidden = false; if (!refind) $("logHead").replaceChildren(); $("logLines").replaceChildren(empty("Loading…")); $("logMsgMore").hidden = true; }
+    if (!more) { $("logSeg").hidden = true; picking = false; picked.clear(); $("logShareBar").hidden = true; $("logShareOut").hidden = true; $("logMsgs").classList.remove("picking"); logUid = uid; $("logBack").textContent = logStack.length ? "← Back" : "← All users"; msgCursor = 0; logMsgs = []; logMods = []; if (!refind) logUser = null; $("logUsersView").hidden = true; $("logUserView").hidden = false; if (!refind) $("logHead").replaceChildren(); $("logLines").replaceChildren(empty("Loading…")); $("logMsgMore").hidden = true; }
     try {
       const term = findTerm;
       const j = await logApi("?uid=" + logUid + (term ? "&s=" + encodeURIComponent(term) : "") + (more ? "&before=" + msgCursor : ""));
@@ -3983,10 +4003,17 @@ if (params.has("mod") && !OVERLAY) {
         const info = document.createElement("div"), n = document.createElement("b"), m = document.createElement("div");
         n.textContent = j.user.name; if (j.user.color) n.style.color = j.user.color; m.className = "meta"; m.textContent = (j.count || 0) + " messages · first seen " + stamp(j.user.first);
         const pb = document.createElement("button"); pb.type = "button"; pb.className = "btn"; pb.id = "logPick"; pb.addEventListener("click", () => { if (picking) pickReset(); else { picking = true; $("logShareOut").hidden = true; pickUi(); } });
-        info.append(n, m); $("logHead").replaceChildren(avatar(j.user, true), info, pb); pickUi();
+        info.append(n, m);
+        for (const x of j.modsNow || []) {   // still banned, or timed out right now, in a channel
+          if (!(x.kind === "ban" || (x.kind === "timeout" && x.until > Date.now()))) continue;
+          const c = document.createElement("div"); c.className = "log-mod-now";
+          c.textContent = x.kind === "ban" ? "⛔ Banned in " + x.ch : "⏱ Timed out in " + x.ch + " until " + kTime(x.until);
+          info.append(c);
+        }
+        $("logHead").replaceChildren(avatar(j.user, true), info, pb); pickUi();
       }
       const keep = box.scrollHeight - box.scrollTop;   // loading older ones keeps your place
-      logMsgs = logMsgs.concat(j.msgs); logDraw();
+      logMsgs = logMsgs.concat(j.msgs); logMods = logMods.concat(j.mods || []); logDraw();
       if (j.msgs.length) msgCursor = j.msgs[j.msgs.length - 1].id;
       $("logMsgMore").hidden = !j.more;
       box.scrollTop = more ? box.scrollHeight - keep : box.scrollHeight;
