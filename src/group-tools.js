@@ -393,11 +393,9 @@ async function gtCommand(env, msg, ctx, cmd, args, s) {
   const chatId = msg.chat.id, uFrom = msg.from || {};
   const onOff = (v) => (/^(on|yes|true|1|enable)$/i.test(v || '') ? 1 : /^(off|no|false|0|disable)$/i.test(v || '') ? 0 : null);
   switch (cmd) {
-    case 'help': {
-      const off = new Set(s.off), sections = {};
-      for (const [name, sec, who] of GT_CMDS) if (!off.has(name) && name !== 'execute') (sections[sec] ||= []).push('/' + name + (who === 'admin' ? '*' : ''));
-      const lines = Object.entries(sections).map(([sec, l]) => `<b>${sec}</b>: ${l.join(' ')}`);
-      return gtSay(env, msg, `🛠 <b>ToolBot commands</b>\n\n${lines.join('\n')}\n\n* admins only. Admins can turn commands on and off with /settings.`);
+    case 'help': {   // the list itself is only sent in private
+      const bot = await kvGet(env, 'bot_username');
+      return gtSay(env, msg, 'Tap below to see every command in a private chat with me.', { reply_markup: { inline_keyboard: [[{ text: '📖 Open help', url: `https://t.me/${bot}?start=help` }]] } });
     }
     case 'id': {
       const r = msg.reply_to_message;
@@ -694,6 +692,15 @@ async function gtCommand(env, msg, ctx, cmd, args, s) {
         { reply_markup: { inline_keyboard: [[{ text: '⚙️ Open group settings', url: `https://t.me/${bot}?start=gs${chatId}` }]] } });
     }
   }
+}
+
+// The full list for /help in private: every group command with what it does
+function gtHelpText() {
+  const sections = {};
+  for (const [name, sec, who, desc] of GT_CMDS) if (name !== 'execute') (sections[sec] ||= []).push(`/${name}${who === 'admin' ? ' 🔒' : ''}: ${esc(desc)}`);
+  return '🛠 <b>ToolBot group commands</b>\n🔒 = group admins only\n\n' +
+    Object.entries(sections).map(([sec, l]) => `<b>${sec}</b>\n${l.join('\n')}`).join('\n\n') +
+    '\n\n<b>Tips</b>\nReply to someone\'s message to use a command on them, or write their @username.\nTimes: 30m, 2h, 1d, 1w.\nIn a group, /settings opens switches to turn any command on or off, plus all the settings.\nI need to be an admin (ban, delete and pin rights) for most of these.';
 }
 
 async function gtNote(env, msg, name, sayMissing) {

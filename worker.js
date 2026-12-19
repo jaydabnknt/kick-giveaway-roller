@@ -126,6 +126,7 @@ export default {
           { command: 'status', description: 'Check that live checks are working' },
           { command: 'cancel', description: 'Cancel the current step' },
           { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
+          { command: 'help', description: 'Every ToolBot command, explained' },
         ],
         scope: { type: 'all_private_chats' },
       });
@@ -135,17 +136,12 @@ export default {
           { command: 'tbgw', description: 'Start a giveaway, e.g. /tbgw 5 10m' },
           { command: 'raffle', description: 'Start a raffle on toolbot.live, e.g. /raffle 5 10m' },
           { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
-          { command: 'settings', description: 'Group settings: turn commands on and off' },
-          ...GT_CMDS.filter(([n, , who]) => !['tbgw', 'raffle', 'connect', 'execute', 'settings'].includes(n) && (who === 'admin' || ['help', 'rules', 'notes', 'warns', 'info', 'id', 'report'].includes(n)))
-            .map(([command, , , description]) => ({ command, description: description.slice(0, 256) })),
-        ].slice(0, 100),
+        ],
         scope: { type: 'all_chat_administrators' },
       });
       // everyone else in groups (admins get the list above instead, so /connect is in both)
       cmdSet.groups = await tg(env, 'setMyCommands', {
-        commands: [{ command: 'connect', description: 'Connect your Kick and Telegram accounts' },
-          ...['help', 'rules', 'notes', 'report', 'warns', 'info', 'id', 'adminlist', 'pinned', 'filters', 'kickme']
-            .map((n) => ({ command: n, description: GT_INFO[n].desc }))],
+        commands: [{ command: 'connect', description: 'Connect your Kick and Telegram accounts' }],
         scope: { type: 'all_group_chats' },
       });
       const cmdsAfter = await cmdsIn();
@@ -1121,6 +1117,9 @@ async function onMessage(msg, env, ctx) {
 
   const userId = msg.from.id;
   const text = msg.text.trim();
+
+  // /help (or "help" from the button in a group): the full command list, here in private only
+  if (/^\/help(@\w+)?$/i.test(text) || text === '/start help') return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: gtHelpText(), link_preview_options: { is_disabled: true } });
 
   // /connect is for everyone, not only people with access to the alerts
   if (/^\/connect(@\w+)?$/i.test(text) || text === '/start connect') return connectStart(env, msg);
@@ -2121,11 +2120,9 @@ async function gtCommand(env, msg, ctx, cmd, args, s) {
   const chatId = msg.chat.id, uFrom = msg.from || {};
   const onOff = (v) => (/^(on|yes|true|1|enable)$/i.test(v || '') ? 1 : /^(off|no|false|0|disable)$/i.test(v || '') ? 0 : null);
   switch (cmd) {
-    case 'help': {
-      const off = new Set(s.off), sections = {};
-      for (const [name, sec, who] of GT_CMDS) if (!off.has(name) && name !== 'execute') (sections[sec] ||= []).push('/' + name + (who === 'admin' ? '*' : ''));
-      const lines = Object.entries(sections).map(([sec, l]) => `<b>${sec}</b>: ${l.join(' ')}`);
-      return gtSay(env, msg, `🛠 <b>ToolBot commands</b>\n\n${lines.join('\n')}\n\n* admins only. Admins can turn commands on and off with /settings.`);
+    case 'help': {   // the list itself is only sent in private
+      const bot = await kvGet(env, 'bot_username');
+      return gtSay(env, msg, 'Tap below to see every command in a private chat with me.', { reply_markup: { inline_keyboard: [[{ text: '📖 Open help', url: `https://t.me/${bot}?start=help` }]] } });
     }
     case 'id': {
       const r = msg.reply_to_message;
@@ -2422,6 +2419,15 @@ async function gtCommand(env, msg, ctx, cmd, args, s) {
         { reply_markup: { inline_keyboard: [[{ text: '⚙️ Open group settings', url: `https://t.me/${bot}?start=gs${chatId}` }]] } });
     }
   }
+}
+
+// The full list for /help in private: every group command with what it does
+function gtHelpText() {
+  const sections = {};
+  for (const [name, sec, who, desc] of GT_CMDS) if (name !== 'execute') (sections[sec] ||= []).push(`/${name}${who === 'admin' ? ' 🔒' : ''}: ${esc(desc)}`);
+  return '🛠 <b>ToolBot group commands</b>\n🔒 = group admins only\n\n' +
+    Object.entries(sections).map(([sec, l]) => `<b>${sec}</b>\n${l.join('\n')}`).join('\n\n') +
+    '\n\n<b>Tips</b>\nReply to someone\'s message to use a command on them, or write their @username.\nTimes: 30m, 2h, 1d, 1w.\nIn a group, /settings opens switches to turn any command on or off, plus all the settings.\nI need to be an admin (ban, delete and pin rights) for most of these.';
 }
 
 async function gtNote(env, msg, name, sayMissing) {
