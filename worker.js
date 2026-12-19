@@ -578,16 +578,17 @@ async function connectInGroup(env, msg) {
   const bot = await kvGet(env, 'bot_username');
   if (!bot || !msg.from || msg.sender_chat) return;
   const token = connectToken(), now = Date.now();
-  await db(env, 'INSERT INTO connects (token, tg_id, created, g_chat, g_cmd) VALUES (?,?,?,?,?)', token, msg.from.id, now, msg.chat.id, msg.message_id).run();
+  await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id }); // the command goes away right away (needs Delete messages)
+  await db(env, 'INSERT INTO connects (token, tg_id, created, g_chat) VALUES (?,?,?,?)', token, msg.from.id, now, msg.chat.id).run();
   const sent = await tg(env, 'sendMessage', { chat_id: msg.chat.id, ...(msg.message_thread_id && msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {}),
     parse_mode: 'HTML', text: `🔗 ${gwWho(msg.from)}, connecting your accounts happens in a private chat with me.`,
-    reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
     reply_markup: { inline_keyboard: [[{ text: '🔗 Connect in private', url: `https://t.me/${bot}?start=g${token}` }]] } });
   if (sent.ok) await db(env, 'UPDATE connects SET g_msg=? WHERE token=?', sent.result.message_id, token).run();
 }
 
 async function connectStart(env, msg, fromGroup) {
   const app = await kvGet(env, 'app_url');
+  await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id }); // tidy: the /connect (or /start) message goes away
   if (!app) return reply(env, msg.from.id, "Connecting isn't set up yet.");
   let token = connectToken();
   const now = Date.now();
