@@ -791,13 +791,6 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     <p>Pick a fair winner from your Kick chat. Runs in your browser, nothing to add.</p>
     <div class="row"><a class="btn primary" href="?tools">Open the roller</a></div>
   </section>
-  <section class="hero mod-box" id="homeMod">
-    <h2>Mod tools</h2>
-    <div class="row">
-      <a class="btn primary" id="homeModIn" href="#">Sign in</a>
-      <a class="btn primary" id="homeModOpen" href="?mod" hidden>Open mod tools</a>
-    </div>
-  </section>
   <section class="hero mod-box" id="homeTg">
     <h2>ToolBot on Telegram</h2>
     <p>ToolBot in your Telegram groups and channels: Kick live alerts and giveaways.</p>
@@ -980,6 +973,14 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       <div class="set-prof"><span class="acct-btn" id="setAv"></span><div><b id="setName"></b><span class="hint" id="setChan"></span></div></div>
       <div class="row"><button class="btn danger" id="setLeave" type="button">Remove ToolBot from my channel</button></div>
       <p class="hint" id="setLeaveMsg">The bot leaves your chat and your custom commands stop working. You can add it again any time from the home page.</p>
+    </section>
+    <section class="cp-box" data-setview="account">
+      <h3>Mod tools</h3>
+      <p class="hint">Only Kick accounts on the mod tools list can sign in.</p>
+      <div class="row">
+        <a class="btn primary" id="setModIn" href="#">Sign in to mod tools</a>
+        <a class="btn primary" id="setModOpen" href="?mod" hidden>Open mod tools</a>
+      </div>
     </section>
     <section class="cp-box" data-setview="bot" hidden>
       <h3>Thank-yous in chat</h3>
@@ -3353,11 +3354,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(fals
 const HOME = !OVERLAY && !params.has("c") && !params.has("tools") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && !location.hash;
 if (HOME) { document.body.classList.add("home"); $("homePage").hidden = false; document.title = "ToolBot · Giveaway roller and chat bot for Kick streamers"; }
 $("homeAdd").href = BOT_URL + "/allow"; $("menuAdd").href = BOT_URL + "/allow";
+// Mod tools: not on the front page, only in Settings (which needs a sign-in)
+$("setModIn").href = BOT_URL + "/modlogin";
+try { if (localStorage.getItem("kick-mod")) { $("setModIn").hidden = true; $("setModOpen").hidden = false; } } catch (e) {}
 if (HOME) {
   if (streamer.tok) { $("homeAdd").hidden = true; $("homeTools").hidden = false; $("homeRoll").hidden = true; }
-  $("homeModIn").href = BOT_URL + "/modlogin";
-  let ms = ""; try { ms = localStorage.getItem("kick-mod") || ""; } catch (e) {}
-  if (ms) { $("homeModIn").hidden = true; $("homeModOpen").hidden = false; }
   if (params.get("err") === "banned") { $("homeErr").textContent = "This channel can't use ToolBot."; $("homeErr").hidden = false; history.replaceState(null, "", location.pathname); }
   if (params.get("err") === "notadded") { $("homeErr").textContent = "You have to add the bot to your Kick chat first, then you can sign in."; $("homeErr").hidden = false; history.replaceState(null, "", location.pathname); }
 }
