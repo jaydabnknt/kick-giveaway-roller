@@ -666,7 +666,8 @@ export default {
       const state = (acct ? "v" : mod ? "m" : streamer ? "s" : admin ? "d" : "a") + randomString(24), verifier = randomString(32);
       const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
       const back = /^\?(tools|admin|add|c=[a-z0-9_-]{0,40})?$/.test(url.searchParams.get("back") || "") ? url.searchParams.get("back") : "?tools";
-      await env.STORE.put("oauth:" + state, JSON.stringify({ v: verifier, key, ch, back }), { expirationTtl: 600 });
+      const raffle = acct && /^[A-Za-z0-9]{6,20}$/.test(url.searchParams.get("r") || "") ? url.searchParams.get("r") : "";   // signing in to enter a raffle
+      await env.STORE.put("oauth:" + state, JSON.stringify({ v: verifier, key, ch, back, ...(raffle ? { r: raffle } : {}) }), { expirationTtl: 600 });
       const u = new URL("https://id.kick.com/oauth/authorize");
       for (const [k, v] of Object.entries({ client_id: env.KICK_CLIENT_ID, response_type: "code", redirect_uri: redirectUri(req), scope: admin ? "user:read" : SCOPES, state, code_challenge: challenge, code_challenge_method: "S256" })) u.searchParams.set(k, v);
       return Response.redirect(u.toString(), 302);
@@ -693,7 +694,7 @@ export default {
       if (state.startsWith("v")) {   // a viewer's sign-in for Settings > Connections
         const sess = randomString(32);
         await env.STORE.put("as:" + sess, JSON.stringify({ uid: Number(uid), name, pic: /^https:\/\//.test(pic) ? pic : "" }), { expirationTtl: 30 * 86400 });
-        return Response.redirect(env.SITE_URL + "?settings#as=" + sess, 302);
+        return Response.redirect(env.SITE_URL + (st.r ? "raffle/" + st.r : "?settings") + "#as=" + sess, 302);
       }
       if (state.startsWith("k")) {   // /connect from Telegram: note which Kick account this is
         const r = await env.TGDB.prepare("UPDATE connects SET kick_id=?, kick_name=? WHERE token=? AND done=0 AND created>?")
@@ -1123,6 +1124,18 @@ export default {
         } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
       }
       const mods = (await env.STORE.get("modaccess", "json")) || [];
+      if (op === "raffles" || op === "raffle") {   // raffle log for the dashboard, with everyone who entered
+        if (!env.TGDB) return json({ ok: false, error: "The raffle log isn't connected." }, 500);
+        try {
+          if (op === "raffle") {
+            const { results } = await env.TGDB.prepare("SELECT kick_name, stake, tg_name, at FROM raffle_entries WHERE raffle_id=? ORDER BY at").bind(Number(url.searchParams.get("id") || b.id) || 0).all();
+            return json({ ok: true, entries: results });
+          }
+          const before = Number(url.searchParams.get("before") || b.before) || 9e15;
+          const { results } = await env.TGDB.prepare("SELECT id, code, chat_title, chat_type, by_name, winners, secs, started_at, ends_at, done, n, result FROM raffles WHERE id < ? AND msg_id IS NOT NULL ORDER BY id DESC LIMIT 50").bind(before).all();
+          return json({ ok: true, raffles: results.map(r => ({ ...r, by_name: String(r.by_name || "").replace(/<[^>]+>/g, ""), result: r.result ? JSON.parse(r.result) : [] })), more: results.length === 50 });
+        } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
+      }
       if (!["state", "ban", "unban", "modadd", "moddel"].includes(op)) return json({ ok: false, error: "not found" }, 404);
       try {
         const slug = normSlug(b.ch);
@@ -1144,6 +1157,52 @@ export default {
         }
       } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
       return json({ ok: true, home: env.BOT_CHANNEL, channels: op === "state" ? await syncChannels(env) : await channelList(env), banned: banned.slice().sort((x, y) => y.at - x.at), mods: mods.slice().sort((x, y) => y.at - x.at) });
+    }
+    if (url.pathname === "/raffle") {
+      // Raffles started with /raffle in Telegram (the Telegram bot posts them and picks the winners). Here people see
+      // one and enter it: signed in with Kick, with their Stake username, which also goes in the user database.
+      if (!env.TGDB) return json({ ok: false, error: "Raffles aren't set up yet." }, 503);
+      const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+      const code = String(b.code || url.searchParams.get("code") || "");
+      if (!/^[A-Za-z0-9]{6,20}$/.test(code)) return json({ ok: false, error: "This raffle link isn't right." }, 404);
+      const r = await env.TGDB.prepare("SELECT id, winners, ends_at, secs, done, n, result, chat_title, chat_type, started_at FROM raffles WHERE code=?").bind(code).first().catch(() => null);
+      if (!r) return json({ ok: false, error: "This raffle doesn't exist." }, 404);
+      const me = await acctSession(req, env);
+      const view = async (entry) => {
+        let mine = entry, tgc = null, stake = "";
+        if (me) {
+          if (mine === undefined) mine = await env.TGDB.prepare("SELECT stake FROM raffle_entries WHERE raffle_id=? AND kick_id=?").bind(r.id, me.uid).first();
+          tgc = await env.TGDB.prepare("SELECT tg_id, tg_user, tg_name FROM connects WHERE kick_id=? AND done=1 ORDER BY created DESC LIMIT 1").bind(me.uid).first().catch(() => null);
+          const e = ((await env.STORE.get("moddb", "json")) || []).find(x => x.kick && nkick(x.kick) === nkick(me.name));
+          stake = (e && e.stake) || "";
+        }
+        const res = r.done ? JSON.parse(r.result || "[]").map(x => ({ kick: x.kick, stake: x.stake })) : null;
+        return json({ ok: true, raffle: { winners: r.winners, endsAt: r.ends_at, startedAt: r.started_at, done: !!r.done, n: r.n, where: r.chat_title || "", result: res, now: Date.now() },
+          me: me ? { kick: me.name, pic: me.pic || "", telegram: tgc ? (tgc.tg_user ? "@" + tgc.tg_user : tgc.tg_name || "connected") : null, stake, entered: mine ? mine.stake : null } : null });
+      };
+      if (req.method !== "POST") return view();
+      if (!fromSite(req, env)) return json({ ok: false, error: "not allowed" }, 403);
+      if (!me) return json({ ok: false, error: "signin" }, 401);
+      if (r.done || r.ends_at <= Date.now()) return json({ ok: false, error: "This raffle has ended." }, 400);
+      const stake = String(b.stake || "").trim().replace(/^@/, "");
+      if (!/^[A-Za-z0-9_.-]{2,32}$/.test(stake)) return json({ ok: false, error: "Type your Stake username (letters, numbers, _ . or -)." }, 400);
+      const taken = await env.TGDB.prepare("SELECT kick_id FROM raffle_entries WHERE raffle_id=? AND lower(stake)=lower(?)").bind(r.id, stake).first();
+      if (taken && Number(taken.kick_id) !== Number(me.uid)) return json({ ok: false, error: "Someone else already entered with that Stake username." }, 400);
+      const tgc = await env.TGDB.prepare("SELECT tg_id, tg_user, tg_name FROM connects WHERE kick_id=? AND done=1 ORDER BY created DESC LIMIT 1").bind(me.uid).first().catch(() => null);
+      const had = await env.TGDB.prepare("SELECT stake FROM raffle_entries WHERE raffle_id=? AND kick_id=?").bind(r.id, me.uid).first();
+      if (had) await env.TGDB.prepare("UPDATE raffle_entries SET stake=? WHERE raffle_id=? AND kick_id=?").bind(stake, r.id, me.uid).run();
+      else {
+        await env.TGDB.batch([
+          env.TGDB.prepare("INSERT INTO raffle_entries (raffle_id, kick_id, kick_name, stake, tg_id, tg_name, at) VALUES (?,?,?,?,?,?,?)")
+            .bind(r.id, me.uid, me.name, stake, tgc ? tgc.tg_id : null, tgc ? (tgc.tg_user ? "@" + tgc.tg_user : tgc.tg_name || "") : null, Date.now()),
+          env.TGDB.prepare("UPDATE raffles SET n=n+1 WHERE id=?").bind(r.id),
+        ]);
+        r.n++;
+      }
+      // the Stake username goes in their user database entry (only written when it changed: KV writes are scarce)
+      const e = ((await env.STORE.get("moddb", "json")) || []).find(x => x.kick && nkick(x.kick) === nkick(me.name));
+      if (!e || e.stake !== stake) await udbLink(env, me.name, { stake });
+      return view({ stake });
     }
     if (url.pathname === "/modevent" && req.method === "POST") {
       // Kick's webhooks only send bans and timeouts. Unbans, removed timeouts and deleted messages only show up in
