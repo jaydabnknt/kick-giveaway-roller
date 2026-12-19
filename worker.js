@@ -198,6 +198,7 @@ function chatDb(env) {
     // bans and timeouts (Kick's moderation.banned event): kind "ban" | "timeout" | "unban" (seen chatting again while banned)
     env.DB.prepare("CREATE TABLE IF NOT EXISTS mods (id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER, ch TEXT, at INTEGER, until INTEGER, kind TEXT, by TEXT, reason TEXT)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS mods_uid ON mods (uid, ch, id)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS mods_ch ON mods (ch, id)"),
   ]).then(async () => {   // columns added later (name colour, badges); "duplicate column" just means they're there
     for (const sql of ["ALTER TABLE users ADD COLUMN color TEXT", "ALTER TABLE msgs ADD COLUMN badges TEXT"]) await env.DB.prepare(sql).run().catch(() => {});
   }).catch(e => { dbReady = null; throw e; });
@@ -219,6 +220,18 @@ async function logChat(env, slug, ev) {
   await db.batch(q);
 }
 
+// Rows of mods (oldest first, any channels) -> { bans, timeouts, active: "ban"|"timeout"|"", until, ch }.
+// active = their latest record in a channel is a ban, or a timeout that hasn't ended (an "unban" record clears it).
+function modSummary(rows, now = Date.now()) {
+  const out = { bans: 0, timeouts: 0, active: "", until: 0, ch: "" }, last = {};
+  for (const r of rows) { if (r.kind === "ban") out.bans++; else if (r.kind === "timeout") out.timeouts++; last[r.ch] = r; }
+  for (const ch in last) {
+    const r = last[ch];
+    if (r.kind === "ban") { out.active = "ban"; out.ch = ch; out.until = 0; break; }
+    if (r.kind === "timeout" && r.until > now && r.until > out.until) { out.active = "timeout"; out.until = r.until; out.ch = ch; }
+  }
+  return out;
+}
 // A ban or timeout in a logged channel. Kick's moderation.banned: banned_user, moderator, broadcaster,
 // metadata {reason, created_at, expires_at}; expires_at is null for a permanent ban, a time for a timeout.
 async function onBan(env, ev) {
@@ -679,6 +692,14 @@ export default {
       return json({ ok: true, bot: env.BOT_USERNAME, kickKeys: !!(env.KICK_CLIENT_ID && env.KICK_CLIENT_SECRET), channels: (await channelList(env)).length, lastError: await env.STORE.get("lasterror"), lastRaidRaw: await env.STORE.get("lastraid") });
     }
 
+    if (url.pathname === "/chanmods") {   // giveaway roller: bans/timeouts in the signed-in streamer's own chat, by lowercase name
+      const me = await streamerSession(req, env); if (!me || !me.slug) return json({ ok: false, error: "signin" }, 401);
+      const db = await chatDb(env).catch(() => null); if (!db) return json({ ok: true, names: {} });
+      const rows = (await db.prepare("SELECT m.uid, m.ch, m.kind, m.until, lower(u.name) AS n FROM mods m JOIN users u ON u.uid = m.uid WHERE m.ch = ? ORDER BY m.id DESC LIMIT 5000").bind(me.slug).all()).results.reverse();
+      const by = {}; for (const r of rows) (by[r.n] = by[r.n] || []).push(r);
+      const names = {}; for (const n in by) names[n.replace(/^@/, "")] = modSummary(by[n]);
+      return json({ ok: true, names });
+    }
     if (url.pathname === "/roll") {   // verifiable giveaway rolls: ToolBot picks the seed, so the streamer can't
       // choose the result; the winner is ticket (first 13 hex digits of SHA-256(seed)) mod pool size, in the sorted pool.
       const db = await chatDb(env).catch(() => null);
@@ -790,6 +811,10 @@ export default {
       }
       const q = String(url.searchParams.get("q") || "").trim().replace(/^@/, "").toLowerCase().replace(/[%_\\]/g, "\\$&").slice(0, 40);
       const users = (await db.prepare("SELECT uid, name, pic, first, last, color FROM users WHERE (? = '' OR lower(name) LIKE ? ESCAPE '\\') AND last < ? ORDER BY last DESC LIMIT 50").bind(q, "%" + q + "%", before || 9e15).all()).results;
+      if (users.length) {
+        const rows = (await db.prepare(`SELECT uid, ch, kind, until FROM mods WHERE uid IN (${users.map(() => "?").join(",")}) ORDER BY id`).bind(...users.map(u => u.uid)).all().catch(() => ({ results: [] }))).results;
+        for (const u of users) { const mine = rows.filter(r => r.uid === u.uid); if (mine.length) u.mod = modSummary(mine); }
+      }
       const total = before || q ? undefined : (await db.prepare("SELECT COUNT(*) AS n FROM users").first()).n;
       return json({ ok: true, users, total, more: users.length === 50 });
     }
