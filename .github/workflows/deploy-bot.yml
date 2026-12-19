@@ -57,3 +57,13 @@ jobs:
         run: |
           printf '%s' "${{ secrets.KICK_CLIENT_ID }}" | wrangler secret put KICK_CLIENT_ID
           printf '%s' "${{ secrets.KICK_CLIENT_SECRET }}" | wrangler secret put KICK_CLIENT_SECRET
+      - name: Set Discord keys (optional, for Settings > Connections)
+        if: env.SKIP != '1'
+        env:
+          DCID: ${{ secrets.DISCORD_CLIENT_ID }}
+          DCSEC: ${{ secrets.DISCORD_CLIENT_SECRET }}
+        run: |
+          if [ -n "$DCID" ] && [ -n "$DCSEC" ]; then
+            printf '%s' "$DCID" | wrangler secret put DISCORD_CLIENT_ID
+            printf '%s' "$DCSEC" | wrangler secret put DISCORD_CLIENT_SECRET
+          else echo "::notice::No Discord keys yet (DISCORD_CLIENT_ID, DISCORD_CLIENT_SECRET), so Discord connect stays off."; fi

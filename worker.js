@@ -88,6 +88,24 @@ const CONNECT_TTL_MS = 30 * 60 * 1000;   // a Telegram /connect link works this 
 const escHtml = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const modName = v => { const n = String(v || "").trim().replace(/^@/, "").toLowerCase(); return /^[a-z0-9_-]{2,40}$/.test(n) ? n : ""; };
 const bearer = req => (req.headers.get("authorization") || "").replace(/^Bearer\s+/, "");
+// Viewers (anyone with a Kick account) sign in on the site's Settings to see and add their connected accounts.
+// A streamer session works too. Returns { uid, name } or null.
+async function acctSession(req, env) {
+  const t = bearer(req);
+  if (t.length <= 20) return null;
+  return (await env.STORE.get("as:" + t, "json")) || (await env.STORE.get("ss:" + t, "json"));
+}
+const nkick = s => String(s || "").trim().replace(/^@/, "").toLowerCase().replace(/-/g, "_");
+// Add verified details to someone's entry in the mod tools user database (made if they have none yet).
+async function udbLink(env, kick, fields) {
+  const list = (await env.STORE.get("moddb", "json")) || [];
+  const e = list.find(x => x.kick && nkick(x.kick) === nkick(kick));
+  if (e) Object.assign(e, fields, { eby: "Connected on toolbot.live", eat: Date.now() });
+  else if (list.length < 5000) list.push({ id: randomString(9), kick, telegram: "", discord: "", stake: "", by: "Connected on toolbot.live", at: Date.now(), ...fields });
+  else return false;
+  await env.STORE.put("moddb", JSON.stringify(list));
+  return true;
+}
 async function streamerSession(req, env) {
   const t = bearer(req);
   return t.length > 20 ? await env.STORE.get("ss:" + t, "json") : null;
@@ -637,11 +655,12 @@ export default {
       for (const [k, v] of Object.entries({ client_id: env.KICK_CLIENT_ID, response_type: "code", redirect_uri: redirectUri(req), scope: "user:read", state, code_challenge: challenge, code_challenge_method: "S256" })) u.searchParams.set(k, v);
       return Response.redirect(u.toString(), 302);
     }
-    if (url.pathname === "/allow" || url.pathname === "/admin/login" || url.pathname === "/login" || url.pathname === "/modlogin") {
-      const admin = url.pathname !== "/allow", streamer = url.pathname === "/login", mod = url.pathname === "/modlogin";
+    // /acctlogin: anyone signs in (user:read only) to see their connected accounts in Settings.
+    if (url.pathname === "/allow" || url.pathname === "/admin/login" || url.pathname === "/login" || url.pathname === "/modlogin" || url.pathname === "/acctlogin") {
+      const admin = url.pathname !== "/allow", streamer = url.pathname === "/login", mod = url.pathname === "/modlogin", acct = url.pathname === "/acctlogin";
       const ch = normSlug(url.searchParams.get("ch")), key = clean(url.searchParams.get("key"), 40).toUpperCase();
       // Anyone can add the bot now (no keys or approval); Kick tells us whose channel it is at the callback.
-      const state = (mod ? "m" : streamer ? "s" : admin ? "d" : "a") + randomString(24), verifier = randomString(32);
+      const state = (acct ? "v" : mod ? "m" : streamer ? "s" : admin ? "d" : "a") + randomString(24), verifier = randomString(32);
       const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
       const back = /^\?(tools|admin|add|c=[a-z0-9_-]{0,40})?$/.test(url.searchParams.get("back") || "") ? url.searchParams.get("back") : "?tools";
       await env.STORE.put("oauth:" + state, JSON.stringify({ v: verifier, key, ch, back }), { expirationTtl: 600 });
@@ -668,6 +687,11 @@ export default {
         await env.STORE.put("ss:" + sess, JSON.stringify({ uid: Number(uid), slug, name: name || slug, pic: /^https:\/\//.test(pic) ? pic : "" }), { expirationTtl: 30 * 86400 });
         return Response.redirect(env.SITE_URL + back + "#ss=" + sess + "&ch=" + encodeURIComponent(slug), 302);
       };
+      if (state.startsWith("v")) {   // a viewer's sign-in for Settings > Connections
+        const sess = randomString(32);
+        await env.STORE.put("as:" + sess, JSON.stringify({ uid: Number(uid), name, pic: /^https:\/\//.test(pic) ? pic : "" }), { expirationTtl: 30 * 86400 });
+        return Response.redirect(env.SITE_URL + "?settings#as=" + sess, 302);
+      }
       if (state.startsWith("k")) {   // /connect from Telegram: note which Kick account this is
         const r = await env.TGDB.prepare("UPDATE connects SET kick_id=?, kick_name=? WHERE token=? AND done=0 AND created>?")
           .bind(Number(uid), name, String(st.t || ""), Date.now() - CONNECT_TTL_MS).run().catch(() => null);
@@ -803,6 +827,40 @@ export default {
       }
       const chans = [...bot.map(c => ({ slug: c.slug, bot: true, at: c.since || 0 })), ...extra.filter(c => !bot.some(x => x.slug === c.slug)).map(c => ({ slug: c.slug, bot: false, at: c.at, by: c.by }))];
       return json({ ok: true, chans });
+    }
+    // Settings > Connections: which accounts are proven to be this Kick user's, and connecting Discord.
+    if (url.pathname === "/acct") {
+      const me = await acctSession(req, env); if (!me) return json({ ok: false, error: "signin" }, 401);
+      const b = req.method === "POST" ? await req.json().catch(() => ({})) : {};
+      if (b.op === "logout") { await env.STORE.delete("as:" + bearer(req)); return json({ ok: true }); }
+      if (b.op === "discord") {   // Discord sign-in with only the identify scope (username and id)
+        if (!env.DISCORD_CLIENT_ID || !env.DISCORD_CLIENT_SECRET) return json({ ok: false, error: "Discord isn't set up yet." }, 503);
+        const state = randomString(24);
+        await env.STORE.put("dc:" + state, JSON.stringify({ uid: me.uid, name: me.name }), { expirationTtl: 600 });
+        const u = new URL("https://discord.com/oauth2/authorize");
+        for (const [k, v] of Object.entries({ client_id: env.DISCORD_CLIENT_ID, response_type: "code", redirect_uri: new URL("/discord/callback", req.url).toString(), scope: "identify", state, prompt: "none" })) u.searchParams.set(k, v);
+        return json({ ok: true, url: u.toString() });
+      }
+      const e = ((await env.STORE.get("moddb", "json")) || []).find(x => x.kick && nkick(x.kick) === nkick(me.name));
+      return json({ ok: true, kick: me.name, pic: me.pic || "",
+        telegram: e && e.verified && e.telegram ? (/^\d+$/.test(e.telegram) ? "id " + e.telegram : "@" + e.telegram) : null,
+        discord: e && e.dverified && e.discord ? e.discord : null, discordReady: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET) });
+    }
+    if (url.pathname === "/discord/callback") {
+      const back = r => Response.redirect(env.SITE_URL + "?settings&dc=" + r, 302);
+      const state = url.searchParams.get("state") || "", code = url.searchParams.get("code");
+      const st = state && await env.STORE.get("dc:" + state, "json");
+      if (!st) return back("expired");
+      await env.STORE.delete("dc:" + state);
+      if (!code) return back("cancelled");
+      const tok = await fetch("https://discord.com/api/oauth2/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ client_id: env.DISCORD_CLIENT_ID, client_secret: env.DISCORD_CLIENT_SECRET, grant_type: "authorization_code", code, redirect_uri: new URL("/discord/callback", req.url).toString() }) }).then(r => r.json()).catch(() => ({}));
+      if (!tok.access_token) return back("failed");
+      const du = await fetch("https://discord.com/api/users/@me", { headers: { authorization: "Bearer " + tok.access_token } }).then(r => r.json()).catch(() => ({}));
+      if (!du.id || !du.username) return back("failed");
+      const dname = (du.discriminator && du.discriminator !== "0" ? du.username + "#" + du.discriminator : du.username).replace(/[^\w.\-#]/g, "").slice(0, 40);
+      const ok = await udbLink(env, st.name, { discord: dname, discord_id: String(du.id), dverified: Date.now() });
+      return back(ok ? "ok" : "full");
     }
     if (url.pathname === "/modlog") {   // mod tools chat logs: who typed (newest first) or one user's messages
       const m = await modSession(req, env); if (!m) return json({ ok: false, error: "signin" }, 401);
