@@ -206,6 +206,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); outline
 .entry { display: inline-flex; align-items: center; gap: 6px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 99px; padding: 3px 3px 3px 4px; font-size: 13.5px; max-width: 100%; }
 .entry .chip-av { flex: none; width: 20px; height: 20px; border-radius: 50%; background-size: cover; background-position: center; color: var(--on-accent); font-size: 11px; font-weight: 800; display: grid; place-items: center; }
 .entry span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bn { flex: none; font-size: 11px; font-weight: 700; color: #ffb3b3; background: rgb(255 92 92 / .14); border-radius: 4px; padding: 1px 6px; white-space: nowrap; }
+.bn.on { color: #fff; background: #d93b3b; }
+.bnwarn { color: #ff8a8a; }
 .entry .x2 { flex: none; font-size: 10px; font-weight: 800; color: var(--on-accent); background: var(--accent); border-radius: 99px; padding: 1px 5px; }
 .entry button { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; width: 24px; height: 24px; font-size: 15px; line-height: 1; border-radius: 50%; }
 .entry button:hover { color: var(--warn); background: var(--bg); }
@@ -486,6 +489,8 @@ body.mod .acct { display: none; }
 .log-user:hover { background: rgb(255 255 255 / .04); }
 .log-user b { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; font-weight: 700; }
 .log-user span { color: #8a9099; font-size: 12px; white-space: nowrap; }
+.log-user .bn { color: #ffb3b3; font-size: 11px; }
+.log-user .bn.on { color: #fff; }
 .log-av { flex: none; width: 28px; height: 28px; border-radius: 50%; object-fit: cover; background: #24272c; display: grid; place-items: center; font: 700 13px var(--mono); color: var(--accent); }
 .log-av.big { width: 44px; height: 44px; font-size: 18px; }
 .chan-ic { display: inline-block; width: 18px; height: 18px; vertical-align: -4px; background: center / contain no-repeat; flex: none; }
@@ -1680,6 +1685,29 @@ $("expireMins").addEventListener("input", () => { const v = Math.round(Number($(
 $("optLuck").addEventListener("change", () => { S.luck = $("optLuck").checked; save(); changed(); });
 syncModeUI();
 
+// Bans/timeouts chip: "⛔ Banned" / "⏱ Timed out" while it's on, else "⚠ 1 ban · 2 timeouts" from the history.
+function modChip(m, short) {
+  if (!m || !(m.active || m.bans || m.timeouts)) return null;
+  const c = document.createElement("span"), hist = [m.bans && m.bans + (m.bans === 1 ? " ban" : " bans"), m.timeouts && m.timeouts + (m.timeouts === 1 ? " timeout" : " timeouts")].filter(Boolean).join(" · ");
+  c.className = "bn" + (m.active ? " on" : "");
+  c.textContent = m.active === "ban" ? (short ? "⛔" : "⛔ Banned") : m.active === "timeout" ? (short ? "⏱" : "⏱ Timed out") : "⚠ " + (short ? (m.bans || 0) + (m.timeouts || 0) : hist);
+  c.title = (m.active === "ban" ? "Banned right now" + (m.ch ? " in " + m.ch : "") + ". " : m.active === "timeout" ? "Timed out until " + new Date(m.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + ". " : "") + (hist ? "History: " + hist + "." : "");
+  return c;
+}
+// The roller's view of bans/timeouts in the signed-in streamer's own chat (from ToolBot's chat logs).
+const banInfo = new Map();
+async function loadBans() {
+  if (OVERLAY || typeof streamer === "undefined" || !streamer.tok) return;
+  try {
+    const r = await fetchWithTimeout(BOT_URL + "/chanmods", 15000, { headers: { authorization: "Bearer " + streamer.tok } });
+    const j = await r.json().catch(() => ({})); if (!j.ok) return;
+    const before = JSON.stringify([...banInfo]); banInfo.clear();
+    for (const n in j.names) banInfo.set(n, j.names[n]);
+    if (JSON.stringify([...banInfo]) !== before) renderEntries();
+  } catch (e) {}
+}
+setTimeout(loadBans, 1500); setInterval(loadBans, 120000);
+const banFor = name => banInfo.get(cleanName(name).toLowerCase());
 const blockedSet = () => new Set(S.blocked.split(/[\s,;]+/).map(s => s.replace(/^@/, "").toLowerCase()).filter(Boolean));
 function cleanName(s) { return String(s || "").trim().replace(/^@/, "").replace(/[^\w.-]/g, ""); }
 
@@ -1727,6 +1755,7 @@ function renderEntries() {
     const ai = document.createElement("span"); ai.className = "chip-av"; const a = avatarFor(e.name);
     if (a.url) ai.style.backgroundImage = `url("${a.url.replace(/"/g, "")}")`; else { ai.style.background = a.color; ai.textContent = e.name[0].toUpperCase(); }
     d.append(ai, sp);
+    const bc = modChip(banFor(e.name), true); if (bc) d.append(bc);
     if (S.luck && e.sub) { const x = document.createElement("span"); x.className = "x2"; x.textContent = "×2"; x.title = "Subscriber luck: 2 entries"; d.append(x); }
     d.append(b); frag.append(d);
   }
@@ -1977,6 +2006,10 @@ function finish() {
     `<span>start slot <b>${launch.startIdx + 1} of ${N}</b></span>` +
     `<span>travelled <b>${travelled.toFixed(1)} names</b></span>` +
     `<span>settled in <b>${sim.t.toFixed(2)} s</b></span>`;
+  const wb = !OVERLAY && banFor(name);
+  if (wb && (wb.active || wb.bans || wb.timeouts)) {   // heads-up before you hand out the prize
+    const sp = document.createElement("span"); sp.className = "bnwarn"; sp.append(modChip(wb), wb.active ? "" : " in your chat before"); els.receipt.append(sp);
+  }
   if (!OVERLAY && lastVerify && lastVerify.winner === name) {
     const a = document.createElement("a"); a.href = "?verify=" + encodeURIComponent(lastVerify.id); a.target = "_blank"; a.rel = "noopener"; a.textContent = "Verify this roll";
     const sp = document.createElement("span"); sp.append(a); els.receipt.append(sp);
@@ -3915,7 +3948,8 @@ if (params.has("mod") && !OVERLAY) {
       const rows = j.users.map(u => {
         const b = document.createElement("button"); b.type = "button"; b.className = "log-user";
         const n = document.createElement("b"); n.textContent = u.name; if (u.color) n.style.color = u.color; const t = document.createElement("span"); t.textContent = seen(u.last);
-        b.append(avatar(u), n, t); b.addEventListener("click", () => { logStack = []; logUid = 0; logOpen(u.uid); }); return b;
+        b.append(avatar(u), n); const mc = modChip(u.mod); if (mc) b.append(mc); b.append(t);
+        b.addEventListener("click", () => { logStack = []; logUid = 0; logOpen(u.uid); }); return b;
       });
       if (more) $("logUsers").append(...rows);
       else $("logUsers").replaceChildren(...(rows.length ? rows : [empty(q ? "Nobody by that name yet." : "No messages logged yet.")]));
