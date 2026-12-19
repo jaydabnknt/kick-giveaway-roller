@@ -339,23 +339,23 @@ body.ovm-calls .grid, body.ovm-hunt .grid, body.ovm-alerts .grid, body.ovm-strea
 /* Stream overlay: Kick chat on screen plus small follow / sub notes */
 .ov-stream { display: none; }
 body.ovm-stream { padding: 0; }
-body.ovm-stream .ov-stream { display: flex; flex-direction: column; gap: 10px; height: 100vh; width: min(100%, 460px); padding: 24px; box-sizing: border-box; font-family: Inter, system-ui, sans-serif; }
+body.ovm-stream .ov-stream { display: flex; flex-direction: column; gap: 10px; height: 100vh; width: min(100%, 30em); padding: 1.4em; box-sizing: border-box; font-family: Inter, system-ui, sans-serif; font-size: 22px; }
 .ovs-notes { display: grid; gap: 6px; justify-items: start; }
-.ovs-note { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 12px 6px 9px; border-radius: 4px; border-left: 3px solid var(--accent); background: rgba(25, 27, 31, .9); color: #eff1f3; font-size: 16px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); animation: ovsIn .6s cubic-bezier(.16, 1, .3, 1); }
+.ovs-note { display: inline-flex; align-items: center; gap: .5em; max-width: 100%; padding: .4em .8em .4em .6em; border-radius: 4px; border-left: 4px solid var(--accent); background: rgba(25, 27, 31, .9); color: #eff1f3; font-size: .95em; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); animation: ovsIn .6s cubic-bezier(.16, 1, .3, 1); }
 .ovs-note.out { animation: ovsOut .6s ease-in forwards; }
-.ovs-note i { font-style: normal; font-size: 12px; color: var(--accent); }
+.ovs-note i { font-style: normal; font-size: .8em; color: var(--accent); }
 .ovs-note b { font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ovs-note span { color: #b4b9bf; white-space: nowrap; }
 @keyframes ovsIn { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
 @keyframes ovsOut { to { opacity: 0; transform: translateX(-24px); } }
 body.ovm-stream.ovs-right .ov-stream { margin-left: auto; }
 .ovs-chat { flex: 1; min-height: 0; max-height: 62vh; margin-top: auto; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: 4px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, transparent, #000 22%); mask-image: linear-gradient(to bottom, transparent, #000 22%); }
-.ovs-line { flex: none; max-width: 100%; box-sizing: border-box; padding: 5px 10px; border-radius: 4px; background: rgba(25, 27, 31, .78); color: #eff1f3; font-size: 17px; line-height: 1.4; overflow-wrap: anywhere; text-shadow: 0 1px 1px rgba(0, 0, 0, .4); animation: ovsUp .45s cubic-bezier(.16, 1, .3, 1); transition: opacity .8s ease-out; }
+.ovs-line { flex: none; max-width: 100%; box-sizing: border-box; padding: .3em .6em; border-radius: 4px; background: rgba(25, 27, 31, .78); color: #eff1f3; font-size: 1em; line-height: 1.4; overflow-wrap: anywhere; text-shadow: 0 1px 1px rgba(0, 0, 0, .4); animation: ovsUp .45s cubic-bezier(.16, 1, .3, 1); transition: opacity .8s ease-out; }
 .ovs-line.gone { opacity: 0; }
 @keyframes ovsUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 .ovs-line .kn { font-weight: 800; }
-.ovs-line .kb { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 3px; margin-right: 3px; vertical-align: -2px; font: 800 9px/1 Inter, system-ui, sans-serif; color: #0b0e0f; }
-.ovs-line .ke { height: 26px; vertical-align: middle; margin: -4px 1px; }
+.ovs-line .kb { display: inline-grid; place-items: center; width: 1.8em; height: 1.8em; border-radius: 3px; margin-right: .35em; vertical-align: .1em; font: 800 .55em/1 Inter, system-ui, sans-serif; color: #0b0e0f; }
+.ovs-line .ke { height: 1.6em; vertical-align: middle; margin: -.25em 1px; }
 .ovs-line .kmention { color: inherit; font-weight: 700; text-decoration: none; pointer-events: none; }
 .ov-hunt, .ov-alert { display: none; }
 body.ovm-hunt .ov-hunt:not([hidden]) { display: grid; gap: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
@@ -1084,7 +1084,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       <div class="field"><label for="setOvH">Bonus hunt (500 × 700)</label><div class="inline"><input type="text" class="ov-link" id="setOvH" readonly><button class="btn" type="button" data-copy="setOvH">Copy</button></div></div>
       <div class="field"><label for="setOvA">Follow and sub alerts (800 × 300)</label><div class="inline"><input type="text" class="ov-link" id="setOvA" readonly><button class="btn" type="button" data-copy="setOvA">Copy</button></div></div>
       <div class="field"><label for="setOvS">Chat and small follow / sub notes (1920 × 1080, full screen)</label><div class="inline"><input type="text" class="ov-link" id="setOvS" readonly><button class="btn" type="button" data-copy="setOvS">Copy</button></div></div>
-      <p class="hint">Alerts and the chat overlay come straight from Kick and the bot, so they work even when the tools page is closed. The chat sits bottom-left. Add <code>&amp;side=right</code> to the end of the chat link to put it on the right, or <code>&amp;fade=60</code> to make lines disappear after a minute.</p>
+      <p class="hint">Alerts and the chat overlay come straight from Kick and the bot, so they work even when the tools page is closed. The chat sits bottom-left. Add these to the end of the chat link: <code>&amp;size=130</code> makes it 30% bigger (<code>&amp;size=80</code> smaller), <code>&amp;side=right</code> puts it on the right, <code>&amp;fade=60</code> hides lines after a minute.</p>
       <p class="hint">Guess the Balance doesn't have an overlay yet.</p>
     </section>
     <section class="cp-box" data-setview="experimental" hidden>
@@ -4557,6 +4557,7 @@ async function raidRoom(slug) {
 }
 // Stream overlay chat: Kick-style lines, newest at the bottom; deleted messages and banned users' lines go away.
 if (OVERLAY === "stream" && params.get("side") === "right") document.body.classList.add("ovs-right");   // &side=right puts it on the right
+if (OVERLAY === "stream" && Number(params.get("size")) >= 50 && Number(params.get("size")) <= 300) document.getElementById("ovStream").style.fontSize = 22 * Number(params.get("size")) / 100 + "px";   // &size=130 makes it 30% bigger
 const OVS_MAX = 30, OVS_FADE = Math.max(0, Number(params.get("fade")) || 0) * 1000;   // &fade=60 hides lines after 60 seconds
 function ovsChat(m) {
   const box = document.getElementById("ovsChat"); if (!box) return;
