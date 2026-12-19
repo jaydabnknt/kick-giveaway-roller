@@ -21,6 +21,10 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS codes (code TEXT PRIMARY KEY, created_at INTEGER, used_by INTEGER)',
   // forum topics the bot has learned (Telegram doesn't let bots list them)
   'CREATE TABLE IF NOT EXISTS topics (chat_id INTEGER, thread_id INTEGER, name TEXT, PRIMARY KEY (chat_id, thread_id))',
+  // group giveaways (/tbgw): n = how many joined, shown = the count the post shows now, edited_at = last time the post was edited
+  'CREATE TABLE IF NOT EXISTS gws (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, thread_id INTEGER, msg_id INTEGER, winners INTEGER, ends_at INTEGER, secs INTEGER, by_id INTEGER, by_name TEXT, done INTEGER DEFAULT 0, n INTEGER DEFAULT 0, shown INTEGER DEFAULT 0, edited_at INTEGER DEFAULT 0, result TEXT)',
+  'CREATE TABLE IF NOT EXISTS gw_entries (gw_id INTEGER, user_id INTEGER, name TEXT, at INTEGER, PRIMARY KEY (gw_id, user_id))',
+  'CREATE INDEX IF NOT EXISTS gws_open ON gws (done, ends_at)',
 ];
 
 // Columns added in later versions (added to existing databases automatically)
@@ -52,7 +56,7 @@ async function ensureSchema(env) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
 
     if (url.pathname === '/tg' && req.method === 'POST') {
@@ -60,7 +64,7 @@ export default {
         return new Response('forbidden', { status: 403 });
       }
       try {
-        await handleUpdate(await req.json(), env);
+        await handleUpdate(await req.json(), env, ctx);
       } catch (e) {
         console.error('update error', e && e.stack || e);
       }
@@ -90,7 +94,10 @@ export default {
         scope: { type: 'all_private_chats' },
       });
       await tg(env, 'setMyCommands', {
-        commands: [{ command: 'here', description: 'Let me post alerts in this topic' }],
+        commands: [
+          { command: 'here', description: 'Let me post alerts in this topic' },
+          { command: 'tbgw', description: 'Start a giveaway, e.g. /tbgw 5 10m' },
+        ],
         scope: { type: 'all_chat_administrators' },
       });
       // the "Open app" button next to the message box
@@ -126,10 +133,13 @@ export default {
   // Cron fires once a minute; inside each run we check several times, spaced out
   async scheduled(event, env, ctx) {
     ctx.waitUntil((async () => {
+      const later = [];
       for (let i = 0; i < CHECKS_PER_MINUTE; i++) {
         if (i) await new Promise((r) => setTimeout(r, 60000 / CHECKS_PER_MINUTE));
         await poll(env);
+        later.push(...await gwTick(env, 60000 / CHECKS_PER_MINUTE + 2000).catch((e) => { console.error('giveaway tick', e); return []; }));
       }
+      await Promise.all(later);
     })());
   },
 };
@@ -507,13 +517,145 @@ async function pollInner(env, status) {
   }
 }
 
+/* ---------------- Group giveaways: /tbgw <winners> <time> ---------------- */
+// "/tbgw 5 10m" posts a giveaway with a Join button that shows how many joined. When the time is up, ToolBot
+// picks the winners at random, edits the post to show them and tags them in a reply. Times: 30s, 10m, 2h, 1h30m.
+const GW_MIN_SECS = 10, GW_MAX_SECS = 24 * 3600, GW_MAX_WINNERS = 100;
+const GW_EDIT_GAP_MS = 3000; // Telegram limits edits, so the count on the post is refreshed at most every 3 seconds
+
+function gwParseTime(t) {
+  const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i.exec(String(t || '').replace(/(hours?|hrs?)$/i, 'h').replace(/(minutes?|mins?)$/i, 'm').replace(/(seconds?|secs?)$/i, 's'));
+  if (!m || !(m[1] || m[2] || m[3])) return 0;
+  return (Number(m[1] || 0) * 3600) + (Number(m[2] || 0) * 60) + Number(m[3] || 0);
+}
+function gwDur(secs) {
+  const h = Math.floor(secs / 3600), m = Math.floor(secs / 60) % 60, x = secs % 60;
+  return [h && h + (h === 1 ? ' hour' : ' hours'), m && m + ' min', x && x + ' sec'].filter(Boolean).join(' ');
+}
+function gwWho(u) { // a name that tags the person: @username, or a link to them if they have none
+  return u.username ? '@' + esc(u.username) : `<a href="tg://user?id=${u.id}">${esc([u.first_name, u.last_name].filter(Boolean).join(' ') || 'someone')}</a>`;
+}
+function gwText(g) {
+  const w = g.winners === 1 ? '1 winner' : g.winners + ' winners';
+  if (!g.done) {
+    return `🎁 <b>Giveaway!</b>\n\n🏆 ${w}\n⏰ Runs for ${gwDur(g.secs)}\n👥 <b>${g.n}</b> joined\n\nPress <b>Join</b> to enter. Started by ${g.by_name}.`;
+  }
+  const res = JSON.parse(g.result || '[]');
+  if (!res.length) return `🎁 <b>Giveaway ended</b>\n\n🏆 ${w}\n👥 Nobody joined, so there are no winners.`;
+  return `🎁 <b>Giveaway ended</b>\n\n🏆 ${res.length === 1 ? 'Winner' : 'Winners'}:\n${res.map((r, i) => `${i + 1}. ${r}`).join('\n')}\n\n👥 ${g.n} joined. Started by ${g.by_name}.`;
+}
+const gwKeyboard = (g) => ({ inline_keyboard: [[{ text: `🎉 Join (${g.n})`, callback_data: 'gwj:' + g.id }]] });
+
+async function gwIsAdmin(env, msg) {
+  if (msg.sender_chat && msg.sender_chat.id === msg.chat.id) return true; // an anonymous group admin
+  if (await isAllowed(env, msg.from.id)) return true; // the bot's owner and approved users
+  const r = await tg(env, 'getChatMember', { chat_id: msg.chat.id, user_id: msg.from.id });
+  return r.ok && ['creator', 'administrator'].includes(r.result.status);
+}
+
+async function gwStart(env, msg, ctx) {
+  const chatId = msg.chat.id, where = msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {};
+  const say = (text) => tg(env, 'sendMessage', { chat_id: chatId, ...where, parse_mode: 'HTML', text, reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+  if (!(await gwIsAdmin(env, msg))) return say('Only group admins can start a giveaway.');
+  const args = (msg.text || '').trim().split(/\s+/).slice(1);
+  const winners = Number(args.find((a) => /^\d+$/.test(a)));
+  const secs = gwParseTime(args.find((a) => !/^\d+$/.test(a)));
+  if (!winners || !secs) {
+    return say('Start a giveaway like this: <code>/tbgw 5 10m</code>\n5 = how many winners, 10m = how long it runs.\nTime can be seconds, minutes or hours: <code>30s</code>, <code>10m</code>, <code>2h</code>, <code>1h30m</code>.');
+  }
+  if (winners > GW_MAX_WINNERS) return say(`That's too many winners. The most is ${GW_MAX_WINNERS}.`);
+  if (secs < GW_MIN_SECS || secs > GW_MAX_SECS) return say('The time has to be between 10 seconds and 24 hours.');
+
+  const now = Date.now();
+  const byName = msg.sender_chat && msg.sender_chat.id === chatId ? esc(msg.sender_chat.title || 'the admins') : gwWho(msg.from);
+  const ins = await db(env, 'INSERT INTO gws (chat_id, thread_id, winners, ends_at, secs, by_id, by_name, edited_at) VALUES (?,?,?,?,?,?,?,?)',
+    chatId, where.message_thread_id || null, winners, now + secs * 1000, secs, msg.from.id, byName, 0).run();
+  const g = { id: ins.meta.last_row_id, winners, secs, n: 0, done: 0, by_name: byName };
+  const sent = await tg(env, 'sendMessage', { chat_id: chatId, ...where, parse_mode: 'HTML', text: gwText(g), reply_markup: gwKeyboard(g) });
+  if (!sent.ok) { await db(env, 'DELETE FROM gws WHERE id=?', g.id).run(); return; }
+  await db(env, 'UPDATE gws SET msg_id=? WHERE id=?', sent.result.message_id, g.id).run();
+  await tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id }); // tidy up the command if allowed
+  // short giveaways may end before the next scheduled check, so end those right from here
+  if (ctx && secs <= 25) ctx.waitUntil(new Promise((r) => setTimeout(r, secs * 1000)).then(() => gwEnd(env, g.id)).catch((e) => console.error('giveaway end', e)));
+}
+
+async function gwJoin(env, cq, ctx) {
+  const id = Number(String(cq.data).slice(4)), now = Date.now();
+  const toast = (text) => tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text });
+  const g = await db(env, 'SELECT * FROM gws WHERE id=?', id).first();
+  if (!g) return toast('This giveaway is gone.');
+  if (g.done || g.ends_at <= now) return toast('This giveaway has ended.');
+  const u = cq.from, name = gwWho(u);
+  const r = await db(env, 'INSERT OR IGNORE INTO gw_entries (gw_id, user_id, name, at) VALUES (?,?,?,?)', id, u.id, name, now).run();
+  if (!r.meta.changes) return toast("You're already in ✅");
+  await db(env, 'UPDATE gws SET n=n+1 WHERE id=?', id).run();
+  await toast("You're in! 🎉 Good luck");
+  const wait = await gwRefresh(env, id, now);
+  // edited a moment ago: refresh once the 3 seconds are up (whichever press gets there first does it)
+  if (wait && ctx) ctx.waitUntil(new Promise((r) => setTimeout(r, wait)).then(() => gwRefresh(env, id)).catch(() => {}));
+}
+
+// Show the current count on the post, unless it was edited less than 3 seconds ago.
+// Returns how many ms to wait before trying again in that case, else 0.
+async function gwRefresh(env, id, now = Date.now()) {
+  const claim = await db(env, 'UPDATE gws SET edited_at=? WHERE id=? AND done=0 AND n<>shown AND edited_at<=?', now, id, now - GW_EDIT_GAP_MS).run();
+  if (!claim.meta.changes) {
+    const g = await db(env, 'SELECT edited_at, n, shown, done FROM gws WHERE id=?', id).first();
+    return g && !g.done && g.n !== g.shown ? Math.max(200, g.edited_at + GW_EDIT_GAP_MS - now + 100) : 0;
+  }
+  const g = await db(env, 'SELECT * FROM gws WHERE id=?', id).first();
+  const r = await tg(env, 'editMessageText', { chat_id: g.chat_id, message_id: g.msg_id, parse_mode: 'HTML', text: gwText(g), reply_markup: gwKeyboard(g) });
+  if (r.ok || /not modified/i.test(r.description || '')) await db(env, 'UPDATE gws SET shown=? WHERE id=?', g.n, id).run();
+  return 0;
+}
+
+// Fair pick of k entries: Fisher-Yates with crypto random numbers (rejection sampling, so no number is favoured).
+function gwPick(list, k) {
+  const a = list.slice(), rnd = (n) => { const lim = Math.floor(0x100000000 / n) * n; const b = new Uint32Array(1); do crypto.getRandomValues(b); while (b[0] >= lim); return b[0] % n; };
+  for (let i = a.length - 1; i > 0; i--) { const j = rnd(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, k);
+}
+
+async function gwEnd(env, id) {
+  const claim = await db(env, 'UPDATE gws SET done=1 WHERE id=? AND done=0', id).run();
+  if (!claim.meta.changes) return; // already ended
+  const { results: entries } = await db(env, 'SELECT user_id, name FROM gw_entries WHERE gw_id=?', id).all();
+  const g = await db(env, 'SELECT * FROM gws WHERE id=?', id).first();
+  const won = gwPick(entries, g.winners).map((e) => e.name);
+  g.result = JSON.stringify(won); g.n = entries.length;
+  await db(env, 'UPDATE gws SET result=?, n=?, shown=? WHERE id=?', g.result, g.n, g.n, id).run();
+  const where = g.thread_id ? { message_thread_id: g.thread_id } : {};
+  await tg(env, 'editMessageText', { chat_id: g.chat_id, message_id: g.msg_id, parse_mode: 'HTML', text: gwText(g), reply_markup: { inline_keyboard: [] } });
+  if (won.length) {
+    await tg(env, 'sendMessage', { chat_id: g.chat_id, ...where, parse_mode: 'HTML',
+      text: `🎉 Congratulations ${won.join(', ')}! You won the giveaway.`,
+      reply_parameters: { message_id: g.msg_id, allow_sending_without_reply: true } });
+  }
+}
+
+// From the scheduled checks: end giveaways that are due, set exact timers for ones ending within the next
+// windowMs, and bring post counts up to date. Returns the timers so the caller can wait for them.
+async function gwTick(env, windowMs) {
+  const now = Date.now();
+  const { results } = await db(env, 'SELECT id, ends_at, n, shown FROM gws WHERE done=0 AND (ends_at <= ? OR n <> shown)', now + windowMs).all();
+  const later = [];
+  for (const g of results) {
+    if (g.ends_at <= now) await gwEnd(env, g.id);
+    else if (g.ends_at <= now + windowMs) later.push(new Promise((r) => setTimeout(r, g.ends_at - now)).then(() => gwEnd(env, g.id)));
+    if (g.ends_at > now && g.n !== g.shown) await gwRefresh(env, g.id, now);
+  }
+  return later;
+}
+
 /* ---------------- Updates ---------------- */
 
-async function handleUpdate(u, env) {
+async function handleUpdate(u, env, ctx) {
   await ensureSchema(env);
   if (u.my_chat_member) return onMembership(u.my_chat_member, env);
+  // giveaway Join buttons work for everyone in the group, not only people with access to the bot
+  if (u.callback_query && String(u.callback_query.data || '').startsWith('gwj:')) return gwJoin(env, u.callback_query, ctx);
   if (u.callback_query) return onCallback(u.callback_query, env);
-  if (u.message) return onMessage(u.message, env);
+  if (u.message) return onMessage(u.message, env, ctx);
 }
 
 /* ---------------- Access control ---------------- */
@@ -702,13 +844,14 @@ async function onMembership(m, env) {
 }
 
 // Messages inside groups: only used to learn forum topics
-async function onGroupMessage(msg, env) {
+async function onGroupMessage(msg, env, ctx) {
   const chatId = msg.chat.id;
   const tid = msg.message_thread_id;
   if (msg.forum_topic_created) return learnTopic(env, chatId, tid, msg.forum_topic_created.name);
   if (msg.forum_topic_edited && msg.forum_topic_edited.name) return learnTopic(env, chatId, tid, msg.forum_topic_edited.name);
 
   const cmd = (msg.text || '').trim().split(/\s+/)[0].toLowerCase();
+  if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd !== '/here' && !cmd.startsWith('/here@')) return;
   const chat = await db(env, 'SELECT * FROM chats WHERE chat_id=?', chatId).first();
   if (!chat || chat.added_by !== msg.from.id) return; // only the person who set the bot up here
@@ -726,7 +869,7 @@ async function onGroupMessage(msg, env) {
   await tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id }); // tidy up if allowed
 }
 
-async function onMessage(msg, env) {
+async function onMessage(msg, env, ctx) {
   // group upgraded to supergroup: chat id changes
   if (msg.migrate_to_chat_id) {
     await env.DB.batch([
@@ -736,7 +879,7 @@ async function onMessage(msg, env) {
     ]);
     return;
   }
-  if (msg.chat.type !== 'private') return onGroupMessage(msg, env);
+  if (msg.chat.type !== 'private') return onGroupMessage(msg, env, ctx);
   if (!msg.text) return;
 
   const userId = msg.from.id;
