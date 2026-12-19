@@ -50,6 +50,10 @@ const NEW_COLUMNS = [
   'ALTER TABLE gws ADD COLUMN chat_title TEXT',
   'ALTER TABLE gws ADD COLUMN chat_type TEXT',
   'ALTER TABLE gws ADD COLUMN cleared_at INTEGER',
+  // /connect sent in a group: the bot's reply there (changes to "connected", then goes away) and the command message
+  'ALTER TABLE connects ADD COLUMN g_chat INTEGER',
+  'ALTER TABLE connects ADD COLUMN g_msg INTEGER',
+  'ALTER TABLE connects ADD COLUMN g_cmd INTEGER',
 ];
 
 let schemaReady = false;
@@ -144,7 +148,7 @@ export default {
       return new Response(CONNECT_HTML, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
     }
     if (url.pathname === '/connect/api' && req.method === 'POST') {
-      try { return await connectApi(req, env); } catch (e) {
+      try { return await connectApi(req, env, ctx); } catch (e) {
         console.error('connect error', e && e.stack || e);
         return Response.json({ error: 'Something went wrong. Try again.' }, { status: 500 });
       }
@@ -561,18 +565,37 @@ async function pollInner(env, status) {
 // Kick: the Kick bot signs them in with only the user:read scope and fills in the Kick name on the same row.
 // Continue (once both are proven) saves the pair to the mod tools user database and closes the page.
 const CONNECT_TTL_MS = 30 * 60 * 1000;
+const CONNECT_REPLY_MS = 10 * 1000; // the "connected" note in the group goes away after this
 
 function connectToken() {
   const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   return Array.from(crypto.getRandomValues(new Uint8Array(32)), (x) => abc[x % abc.length]).join('');
 }
 
-async function connectStart(env, msg) {
+// /connect in a group: the page only opens in a private chat, so reply with a button to it. The button carries
+// a token tied to whoever sent /connect, so their reply changes to "connected" when they finish (see connectApi).
+async function connectInGroup(env, msg) {
+  const bot = await kvGet(env, 'bot_username');
+  if (!bot || !msg.from || msg.sender_chat) return;
+  const token = connectToken(), now = Date.now();
+  await db(env, 'INSERT INTO connects (token, tg_id, created, g_chat, g_cmd) VALUES (?,?,?,?,?)', token, msg.from.id, now, msg.chat.id, msg.message_id).run();
+  const sent = await tg(env, 'sendMessage', { chat_id: msg.chat.id, ...(msg.message_thread_id && msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {}),
+    parse_mode: 'HTML', text: `🔗 ${gwWho(msg.from)}, connecting your accounts happens in a private chat with me.`,
+    reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
+    reply_markup: { inline_keyboard: [[{ text: '🔗 Connect in private', url: `https://t.me/${bot}?start=g${token}` }]] } });
+  if (sent.ok) await db(env, 'UPDATE connects SET g_msg=? WHERE token=?', sent.result.message_id, token).run();
+}
+
+async function connectStart(env, msg, fromGroup) {
   const app = await kvGet(env, 'app_url');
   if (!app) return reply(env, msg.from.id, "Connecting isn't set up yet.");
-  const token = connectToken(), now = Date.now();
+  let token = connectToken();
+  const now = Date.now();
   await db(env, 'DELETE FROM connects WHERE done=0 AND created < ?', now - 86400000).run(); // tidy up old unfinished ones
-  await db(env, 'INSERT INTO connects (token, tg_id, created) VALUES (?,?,?)', token, msg.from.id, now).run();
+  // from someone's group reply: carry on with that one if it's theirs (anyone else just gets their own)
+  const g = fromGroup && await db(env, 'SELECT token, tg_id, created, done FROM connects WHERE token=?', fromGroup).first();
+  if (g && g.tg_id === msg.from.id && !g.done && now - g.created < CONNECT_TTL_MS) token = g.token;
+  else await db(env, 'INSERT INTO connects (token, tg_id, created) VALUES (?,?,?)', token, msg.from.id, now).run();
   return tg(env, 'sendMessage', { chat_id: msg.from.id, parse_mode: 'HTML',
     text: '🔗 <b>Connect your accounts</b>\n\nTap below and connect your Kick and Telegram accounts. ToolBot only gets your usernames.\n\nThis button works for 30 minutes.',
     reply_markup: { inline_keyboard: [[{ text: '🔗 Connect', web_app: { url: app.replace(/\/app$/, '/connect') + '?t=' + token } }]] } });
@@ -580,7 +603,7 @@ async function connectStart(env, msg) {
 
 const dbName = (v) => String(v == null ? '' : v).trim().replace(/^@/, '').replace(/[^\w.\-#]/g, '').slice(0, 40);
 
-async function connectApi(req, env) {
+async function connectApi(req, env, ctx) {
   await ensureSchema(env);
   const J = (data, status = 200) => Response.json(data, { status });
   const b = await req.json().catch(() => ({}));
@@ -611,6 +634,13 @@ async function connectApi(req, env) {
       await env.BOTSTORE.put('moddb', JSON.stringify(list));
       await tg(env, 'sendMessage', { chat_id: row.tg_id, parse_mode: 'HTML',
         text: `✅ <b>Connected</b>\n\nKick: <b>${esc(row.kick_name)}</b>\nTelegram: <b>${esc(row.tg_name)}</b>` });
+      if (row.g_chat && row.g_msg) { // the reply in the group: show it worked, then tidy up after 10 seconds
+        await tg(env, 'editMessageText', { chat_id: row.g_chat, message_id: row.g_msg, parse_mode: 'HTML',
+          text: `✅ <b>${esc(row.tg_name)}</b> is connected to Kick account <b>${esc(row.kick_name)}</b>.`, reply_markup: { inline_keyboard: [] } });
+        const tidy = new Promise((r) => setTimeout(r, CONNECT_REPLY_MS))
+          .then(() => tg(env, 'deleteMessages', { chat_id: row.g_chat, message_ids: [row.g_msg, row.g_cmd].filter(Boolean) })).catch(() => {});
+        if (ctx) ctx.waitUntil(tidy);
+      }
     }
     row.done = 1;
   }
@@ -995,13 +1025,7 @@ async function onGroupMessage(msg, env, ctx) {
 
   const cmd = (msg.text || '').trim().split(/\s+/)[0].toLowerCase();
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
-  if (cmd === '/connect' || cmd.startsWith('/connect@')) { // the page only opens in a private chat
-    const bot = await kvGet(env, 'bot_username');
-    return tg(env, 'sendMessage', { chat_id: chatId, ...(tid && msg.is_topic_message ? { message_thread_id: tid } : {}),
-      text: 'Connecting your accounts happens in a private chat with me.',
-      reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true },
-      reply_markup: bot ? { inline_keyboard: [[{ text: '🔗 Connect in private', url: `https://t.me/${bot}?start=connect` }]] } : undefined });
-  }
+  if (cmd === '/connect' || cmd.startsWith('/connect@')) return connectInGroup(env, msg);
   if (cmd !== '/here' && !cmd.startsWith('/here@')) return;
   const chat = await db(env, 'SELECT * FROM chats WHERE chat_id=?', chatId).first();
   if (!chat || chat.added_by !== msg.from.id) return; // only the person who set the bot up here
@@ -1037,6 +1061,7 @@ async function onMessage(msg, env, ctx) {
 
   // /connect is for everyone, not only people with access to the alerts
   if (/^\/connect(@\w+)?$/i.test(text) || text === '/start connect') return connectStart(env, msg);
+  if (/^\/start g[A-Za-z0-9]{20,80}$/.test(text)) return connectStart(env, msg, text.slice(8));
 
   if (!(await isAllowed(env, userId))) return handleLocked(env, msg);
 
