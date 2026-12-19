@@ -121,16 +121,12 @@ export default {
           { command: 'here', description: 'Let me post alerts in this topic' },
           { command: 'tbgw', description: 'Start a giveaway, e.g. /tbgw 5 10m' },
           { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
-          { command: 'execute', description: 'Execute someone: /execute @name, or reply with it' },
         ],
         scope: { type: 'all_chat_administrators' },
       });
       // everyone else in groups (admins get the list above instead, so /connect is in both)
       cmdSet.groups = await tg(env, 'setMyCommands', {
-        commands: [
-          { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
-          { command: 'execute', description: 'Execute someone: /execute @name, or reply with it' },
-        ],
+        commands: [{ command: 'connect', description: 'Connect your Kick and Telegram accounts' }],
         scope: { type: 'all_group_chats' },
       });
       const cmdsAfter = await cmdsIn();
@@ -665,7 +661,7 @@ async function connectApi(req, env, ctx) {
   return J(state(row));
 }
 
-/* ---------------- /execute: "/execute @name" or reply to someone with /execute ---------------- */
+/* ---------------- /execute: "/execute @name" or reply to someone with /execute (hidden: not in the command menu) ---------------- */
 async function executeCmd(env, msg) {
   const where = msg.message_thread_id && msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {};
   const text = msg.text || '';
