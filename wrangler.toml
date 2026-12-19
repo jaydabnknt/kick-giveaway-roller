@@ -17,3 +17,13 @@ enabled = true
 binding = "DB"
 database_name = "toolbot-telegram"
 database_id = "D1_ID_FILLED_BY_DEPLOY"
+
+[vars]
+KICK_BOT_URL = "https://toolbot.toolbott.workers.dev"   # the Kick bot: /connect sends people there to sign in with Kick
+
+# The Kick bot's storage: /connect saves verified Kick + Telegram pairs to the mod tools user database there.
+# The deploy fills in the id, or drops this block if it can't find it.
+[[kv_namespaces]]
+binding = "BOTSTORE"
+id = "BOTSTORE_ID_FILLED_BY_DEPLOY"
+# end of the Kick bot storage block

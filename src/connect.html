@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Connect · ToolBot</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+:root { --bg: #0b0e0f; --panel: #191b1f; --panel-2: #24272c; --fg: #eef2ef; --muted: #9aa3a0; --accent: #53fc18; --ease: cubic-bezier(.2, .8, .2, 1); }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; padding: 18px 16px 28px; }
+main { max-width: 460px; margin: 0 auto; display: grid; gap: 12px; }
+h1 { font-size: 23px; font-weight: 900; margin: 4px 0 0; letter-spacing: -.01em; }
+h1 span { color: var(--accent); }
+.lead { color: var(--muted); margin: 0 0 6px; }
+.card { background: var(--panel); border-radius: 4px; padding: 14px; display: flex; align-items: center; gap: 12px; animation: rise .45s var(--ease) backwards; transition: box-shadow .35s var(--ease); }
+.card + .card { animation-delay: .06s; }
+.card.ok { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.ic { width: 42px; height: 42px; border-radius: 4px; display: grid; place-items: center; flex: none; }
+.ic svg { width: 22px; height: 22px; }
+.kick .ic { background: var(--accent); color: #0b0e0f; }
+.tg .ic { background: #2aabee; color: #fff; }
+.t { flex: 1; min-width: 0; }
+.t b { display: block; font-weight: 800; }
+.t span { color: var(--muted); font-size: 13.5px; overflow-wrap: anywhere; }
+.card.ok .t span { color: var(--accent); font-weight: 700; }
+button { font: inherit; font-weight: 800; border: 0; border-radius: 4px; padding: 10px 16px; min-height: 42px; cursor: pointer; background: var(--accent); color: #0b0e0f; transition: filter .2s, opacity .2s, transform .15s; }
+button:active { transform: scale(.97); }
+button:disabled { opacity: .45; cursor: default; }
+.check { display: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #0b0e0f; place-items: center; font-weight: 900; animation: pop .4s var(--ease); }
+.card.ok button { display: none; }
+.card.ok .check { display: grid; }
+#go { width: 100%; min-height: 50px; font-size: 16.5px; margin-top: 6px; animation: rise .45s var(--ease); }
+#go[hidden] { display: none; }
+.err { color: #ff6b6b; margin: 0; }
+.err:empty { display: none; }
+.note { color: var(--muted); font-size: 12.5px; margin: 4px 0 0; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes pop { from { transform: scale(.4); opacity: 0; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Connect your <span>accounts</span></h1>
+  <p class="lead">Connect both to prove they're yours. ToolBot only gets your usernames.</p>
+  <div class="card kick" id="kick">
+    <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M4 3h5v5h2V6h2V3h7v6h-2v2h-2v2h2v2h2v6h-7v-3h-2v-2H9v5H4z"/></svg></div>
+    <div class="t"><b>Kick</b><span id="kickS">Not connected</span></div>
+    <button type="button" id="kickB" disabled>Connect</button>
+    <div class="check" aria-hidden="true">✓</div>
+  </div>
+  <div class="card tg" id="tg">
+    <div class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21.5 4.2 2.9 11.4c-1.3.5-1.2 1.3-.2 1.6l4.7 1.5 1.8 5.6c.2.6.4.8.9.8.4 0 .6-.2.9-.4l2.3-2.2 4.7 3.5c.9.5 1.5.2 1.7-.8l3.1-14.6c.3-1.3-.5-1.9-1.3-1.5zM9.6 14.5l-.4 3.9-1.4-4.4 9.4-6-7.6 6.5z"/></svg></div>
+    <div class="t"><b>Telegram</b><span id="tgS">Not connected</span></div>
+    <button type="button" id="tgB" disabled>Connect</button>
+    <div class="check" aria-hidden="true">✓</div>
+  </div>
+  <p class="err" id="err" role="alert"></p>
+  <button type="button" id="go" hidden>Continue</button>
+  <p class="note" id="note">Kick opens in your browser. Come back here when it says you're connected.</p>
+</main>
+<script>
+(function () {
+  var W = window.Telegram && window.Telegram.WebApp;
+  if (W) { try { W.ready(); W.expand(); W.setHeaderColor('#0b0e0f'); W.setBackgroundColor('#0b0e0f'); } catch (e) {} }
+  var $ = function (id) { return document.getElementById(id); };
+  var t = new URLSearchParams(location.search).get('t') || '';
+  var initData = W ? W.initData : '';
+  var st = {}, stopped = false;
+
+  function api(op) {
+    return fetch('/connect/api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op: op, t: t, initData: initData }) })
+      .then(function (r) { return r.json().catch(function () { return { error: 'Something went wrong. Try again.' }; }); })
+      .then(function (j) { if (j.error) throw new Error(j.error); return j; });
+  }
+  function fail(e) { $('err').textContent = e.message; }
+  function show(j) {
+    st = j; $('err').textContent = '';
+    $('kick').classList.toggle('ok', !!j.kick); $('kickS').textContent = j.kick || 'Not connected';
+    $('tg').classList.toggle('ok', !!j.tg); $('tgS').textContent = j.tg || 'Not connected';
+    $('kickB').disabled = !j.kickUrl; $('tgB').disabled = false;
+    $('go').hidden = !(j.kick && j.tg);
+    $('note').hidden = !!j.kick;
+    if (j.done) { stopped = true; $('go').hidden = false; $('go').textContent = 'Done · Close'; }
+  }
+  function refresh() { return api('state').then(show).catch(function (e) { stopped = true; fail(e); }); }
+
+  $('tgB').addEventListener('click', function () {
+    var b = this; b.disabled = true;
+    if (W && W.HapticFeedback) W.HapticFeedback.impactOccurred('light');
+    api('tg').then(function (j) { show(j); if (W && W.HapticFeedback) W.HapticFeedback.notificationOccurred('success'); })
+      .catch(function (e) { b.disabled = false; fail(e); });
+  });
+  $('kickB').addEventListener('click', function () {
+    if (!st.kickUrl) return;
+    if (W && W.openLink) W.openLink(st.kickUrl); else window.open(st.kickUrl, '_blank');
+  });
+  $('go').addEventListener('click', function () {
+    var b = this; b.disabled = true;
+    var close = function () { if (W) W.close(); else history.back(); };
+    if (st.done) return close();
+    api('finish').then(function () { if (W && W.HapticFeedback) W.HapticFeedback.notificationOccurred('success'); close(); })
+      .catch(function (e) { b.disabled = false; fail(e); });
+  });
+
+  if (!initData) { fail(new Error('Open this from @LiveToolBot in Telegram: send it /connect.')); return; }
+  refresh();
+  // pick up the Kick sign-in that happens in the browser
+  setInterval(function () { if (!stopped && !document.hidden && !(st.kick && st.tg)) refresh(); }, 3000);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden && !stopped) refresh(); });
+})();
+</script>
+</body>
+</html>

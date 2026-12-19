@@ -32,6 +32,12 @@ jobs:
           fi
           [ -n "$D1" ] || { echo "::error::Could not make the D1 database"; exit 1; }
           sed -i "s/D1_ID_FILLED_BY_DEPLOY/$D1/" wrangler.toml
+      - name: Find the Kick bot's storage (for /connect)
+        if: env.SKIP != '1'
+        run: |
+          KV=$(wrangler kv namespace list 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const a=JSON.parse(s.slice(s.indexOf("[")));const n=a.find(x=>x.title==="toolbot-store");console.log(n?n.id:"")}catch(e){console.log("")}})')
+          if [ -n "$KV" ]; then sed -i "s/BOTSTORE_ID_FILLED_BY_DEPLOY/$KV/" wrangler.toml
+          else echo "::warning::No toolbot-store storage, so /connect can't save to the database."; sed -i '/^# The Kick bot.s storage/,/^# end of the Kick bot storage block/d' wrangler.toml; fi
       - name: Deploy
         if: env.SKIP != '1'
         run: |
