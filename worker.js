@@ -84,7 +84,17 @@ export default {
         allowed_updates: ['message', 'callback_query', 'my_chat_member'],
         drop_pending_updates: true,
       });
-      await tg(env, 'setMyCommands', {
+      // Command lists (what shows when typing "/"). First note what Telegram had for each place, then set ours.
+      const scopes = ['default', 'all_private_chats', 'all_group_chats', 'all_chat_administrators'];
+      const cmdsIn = async () => Object.fromEntries(await Promise.all(scopes.map(async (t) => {
+        const r = await tg(env, 'getMyCommands', { scope: { type: t } });
+        return [t, r.ok ? r.result.map((c) => '/' + c.command).join(' ') || '(none)' : 'error: ' + r.description];
+      })));
+      const cmdsBefore = await cmdsIn();
+      const cmdSet = {};
+      // anything left in the default list (e.g. set by hand in BotFather) isn't a ToolBot command: clear it
+      cmdSet.default = await tg(env, 'deleteMyCommands', { scope: { type: 'default' } });
+      cmdSet.private = await tg(env, 'setMyCommands', {
         commands: [
           { command: 'start', description: 'Manage your ToolBot Kick live alerts' },
           { command: 'app', description: 'Open the app' },
@@ -93,13 +103,14 @@ export default {
         ],
         scope: { type: 'all_private_chats' },
       });
-      await tg(env, 'setMyCommands', {
+      cmdSet.admins = await tg(env, 'setMyCommands', {
         commands: [
           { command: 'here', description: 'Let me post alerts in this topic' },
           { command: 'tbgw', description: 'Start a giveaway, e.g. /tbgw 5 10m' },
         ],
         scope: { type: 'all_chat_administrators' },
       });
+      const cmdsAfter = await cmdsIn();
       // the "Open app" button next to the message box
       const appUrl = url.origin + '/app';
       await kvSet(env, 'app_url', appUrl);
@@ -108,7 +119,9 @@ export default {
       });
       let kick = 'ok';
       try { await kickToken(env, true); } catch (e) { kick = String(e.message || e); }
-      return Response.json({ bot: me.ok ? '@' + me.result.username : me, webhook, kick, app: menu.ok ? appUrl : menu },
+      const okOrWhy = (r) => (r.ok ? 'ok' : r.description);
+      return Response.json({ bot: me.ok ? '@' + me.result.username : me, webhook, kick, app: menu.ok ? appUrl : menu,
+        commands: { set: Object.fromEntries(Object.entries(cmdSet).map(([k, r]) => [k, okOrWhy(r)])), before: cmdsBefore, after: cmdsAfter } },
         { headers: { 'content-type': 'application/json' } });
     }
 

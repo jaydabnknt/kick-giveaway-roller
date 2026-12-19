@@ -51,4 +51,4 @@ jobs:
           printf '%s' "$WS" | wrangler secret put WEBHOOK_SECRET
           sleep 15
           # registers the Telegram webhook, commands and the Open app button; prints the bot name and whether Kick works
-          curl -s "$URL/setup?secret=$WS" | head -c 600; echo
+          curl -s "$URL/setup?secret=$WS" | head -c 2000; echo
