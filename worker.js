@@ -42,6 +42,7 @@ const NEW_COLUMNS = [
   'ALTER TABLE subs ADD COLUMN unpin_at INTEGER',
   'ALTER TABLE subs ADD COLUMN thread_id INTEGER', // forum topic to post in (NULL = General)
   'ALTER TABLE chats ADD COLUMN is_forum INTEGER DEFAULT 0',
+  'ALTER TABLE gws ADD COLUMN unpin_at INTEGER', // ended giveaway posts stay pinned this long
 ];
 
 let schemaReady = false;
@@ -534,6 +535,7 @@ async function pollInner(env, status) {
 // "/tbgw 5 10m" posts a giveaway with a Join button that shows how many joined. When the time is up, ToolBot
 // picks the winners at random, edits the post to show them and tags them in a reply. Times: 30s, 10m, 2h, 1h30m.
 const GW_MIN_SECS = 10, GW_MAX_SECS = 24 * 3600, GW_MAX_WINNERS = 100;
+const GW_PIN_MS = 5 * 60 * 1000; // an ended giveaway (showing the winners) stays pinned for 5 minutes
 const GW_EDIT_GAP_MS = 3000; // Telegram limits edits, so the count on the post is refreshed at most every 3 seconds
 
 function gwParseTime(t) {
@@ -637,19 +639,21 @@ async function gwEnd(env, id) {
   const won = gwPick(entries, g.winners).map((e) => e.name);
   g.result = JSON.stringify(won); g.n = entries.length;
   await db(env, 'UPDATE gws SET result=?, n=?, shown=? WHERE id=?', g.result, g.n, g.n, id).run();
-  const where = g.thread_id ? { message_thread_id: g.thread_id } : {};
   await tg(env, 'editMessageText', { chat_id: g.chat_id, message_id: g.msg_id, parse_mode: 'HTML', text: gwText(g), reply_markup: { inline_keyboard: [] } });
-  if (won.length) {
-    await tg(env, 'sendMessage', { chat_id: g.chat_id, ...where, parse_mode: 'HTML',
-      text: `🎉 Congratulations ${won.join(', ')}! You won the giveaway.`,
-      reply_parameters: { message_id: g.msg_id, allow_sending_without_reply: true } });
-  }
+  // pin the post with the winners for 5 minutes (quietly; needs the "Pin messages" admin right)
+  const pin = await tg(env, 'pinChatMessage', { chat_id: g.chat_id, message_id: g.msg_id, disable_notification: true });
+  if (pin.ok) await db(env, 'UPDATE gws SET unpin_at=? WHERE id=?', Date.now() + GW_PIN_MS, id).run();
 }
 
 // From the scheduled checks: end giveaways that are due, set exact timers for ones ending within the next
 // windowMs, and bring post counts up to date. Returns the timers so the caller can wait for them.
 async function gwTick(env, windowMs) {
   const now = Date.now();
+  const { results: unpin } = await db(env, 'SELECT id, chat_id, msg_id FROM gws WHERE unpin_at IS NOT NULL AND unpin_at <= ?', now).all();
+  for (const g of unpin) {
+    await tg(env, 'unpinChatMessage', { chat_id: g.chat_id, message_id: g.msg_id });
+    await db(env, 'UPDATE gws SET unpin_at=NULL WHERE id=?', g.id).run();
+  }
   const { results } = await db(env, 'SELECT id, ends_at, n, shown FROM gws WHERE done=0 AND (ends_at <= ? OR n <> shown)', now + windowMs).all();
   const later = [];
   for (const g of results) {
@@ -863,6 +867,11 @@ async function onGroupMessage(msg, env, ctx) {
   if (msg.forum_topic_created) return learnTopic(env, chatId, tid, msg.forum_topic_created.name);
   if (msg.forum_topic_edited && msg.forum_topic_edited.name) return learnTopic(env, chatId, tid, msg.forum_topic_edited.name);
 
+  // Telegram's "ToolBot pinned …" notice for a giveaway post: remove it, the pinned post says it all
+  if (msg.pinned_message && msg.from && msg.from.is_bot &&
+      await db(env, 'SELECT 1 AS x FROM gws WHERE chat_id=? AND msg_id=?', chatId, msg.pinned_message.message_id).first()) {
+    return tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id });
+  }
   const cmd = (msg.text || '').trim().split(/\s+/)[0].toLowerCase();
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd !== '/here' && !cmd.startsWith('/here@')) return;
