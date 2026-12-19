@@ -759,6 +759,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
 <nav class="menu" id="siteMenu" hidden>
   <a href="./">Home</a>
   <a href="?tools">Tools</a>
+  <a href="?settings">Settings</a>
   <a class="add" id="menuAdd" href="?add">Add ToolBot to your channel</a>
   <a href="?admin" id="menuAdmin" hidden>Admin</a>
 </nav>
@@ -956,11 +957,22 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
       <a class="h1link" href="./" aria-label="Home"><h1>Set<span>tings</span></h1></a>
     </div>
   </header>
-  <section class="cp-box" id="setLogin" hidden>
-    <h3>Sign in first</h3>
-    <p class="hint">Settings are for streamers who added ToolBot. Log in with Kick to see yours.</p>
-    <div class="row"><a class="btn primary" id="setLoginBtn" href="#">Log in with Kick</a></div>
-  </section>
+  <div id="setLogin" hidden style="display:grid;gap:18px">
+    <section class="cp-box">
+      <h3>Mod tools</h3>
+      <p class="hint">For mods on the mod tools list. Sign in with your Kick account.</p>
+      <p class="cp-err" data-mod-err hidden>That Kick account isn't on the mod tools list yet.</p>
+      <div class="row">
+        <a class="btn primary" data-mod-in href="#">Sign in to mod tools</a>
+        <a class="btn primary" data-mod-open href="?mod" hidden>Open mod tools</a>
+      </div>
+    </section>
+    <section class="cp-box">
+      <h3>Streamer settings</h3>
+      <p class="hint">For streamers who added ToolBot to their channel. Log in with Kick to see yours.</p>
+      <div class="row"><a class="btn primary" id="setLoginBtn" href="#">Log in with Kick</a></div>
+    </section>
+  </div>
   <div id="setBody" hidden style="display:grid;gap:18px">
     <nav class="set-nav" role="tablist" aria-label="Settings">
       <button type="button" role="tab" data-set="account" aria-selected="true">Account</button>
@@ -977,9 +989,10 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     <section class="cp-box" data-setview="account">
       <h3>Mod tools</h3>
       <p class="hint">Only Kick accounts on the mod tools list can sign in.</p>
+      <p class="cp-err" data-mod-err hidden>That Kick account isn't on the mod tools list yet.</p>
       <div class="row">
-        <a class="btn primary" id="setModIn" href="#">Sign in to mod tools</a>
-        <a class="btn primary" id="setModOpen" href="?mod" hidden>Open mod tools</a>
+        <a class="btn primary" data-mod-in href="#">Sign in to mod tools</a>
+        <a class="btn primary" data-mod-open href="?mod" hidden>Open mod tools</a>
       </div>
     </section>
     <section class="cp-box" data-setview="bot" hidden>
@@ -3354,9 +3367,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") setMenu(fals
 const HOME = !OVERLAY && !params.has("c") && !params.has("tools") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && !location.hash;
 if (HOME) { document.body.classList.add("home"); $("homePage").hidden = false; document.title = "ToolBot · Giveaway roller and chat bot for Kick streamers"; }
 $("homeAdd").href = BOT_URL + "/allow"; $("menuAdd").href = BOT_URL + "/allow";
-// Mod tools: not on the front page, only in Settings (which needs a sign-in)
-$("setModIn").href = BOT_URL + "/modlogin";
-try { if (localStorage.getItem("kick-mod")) { $("setModIn").hidden = true; $("setModOpen").hidden = false; } } catch (e) {}
+// Mod tools live in Settings (with or without a streamer sign-in), not on the front page
+if (params.get("err") === "notmod") { document.querySelectorAll("[data-mod-err]").forEach(p => (p.hidden = false)); history.replaceState(null, "", location.pathname + "?settings"); }
+let modSess = false; try { modSess = !!localStorage.getItem("kick-mod"); } catch (e) {}
+document.querySelectorAll("[data-mod-in]").forEach(a => { a.href = BOT_URL + "/modlogin"; a.hidden = modSess; });
+document.querySelectorAll("[data-mod-open]").forEach(a => (a.hidden = !modSess));
 if (HOME) {
   if (streamer.tok) { $("homeAdd").hidden = true; $("homeTools").hidden = false; $("homeRoll").hidden = true; }
   if (params.get("err") === "banned") { $("homeErr").textContent = "This channel can't use ToolBot."; $("homeErr").hidden = false; history.replaceState(null, "", location.pathname); }
@@ -3911,14 +3926,14 @@ if (params.has("verify") && !OVERLAY) {
 }
 
 // ---------- mod tools (?mod) ----------
-// Only Kick usernames on the access list (Admin page) can sign in; the bot checks it. Anyone else lands back home.
+// Only Kick usernames on the access list (Admin page) can sign in; the bot checks it. Anyone else lands back on Settings.
 // Nothing in it yet: the tools come later.
 if (params.has("mod") && !OVERLAY) {
   document.body.classList.add("mod"); $("modPage").hidden = false; document.title = "Mod tools · ToolBot";
   const MS_LS = "kick-mod", hm = location.hash.match(/^#ms=([\w-]+)/);
   if (hm) { try { localStorage.setItem(MS_LS, hm[1]); } catch (e) {} history.replaceState(null, "", location.pathname + location.search); }
   let tok = ""; try { tok = localStorage.getItem(MS_LS) || ""; } catch (e) {}
-  const out = () => { try { localStorage.removeItem(MS_LS); } catch (e) {} location.replace("./"); };
+  const out = () => { try { localStorage.removeItem(MS_LS); } catch (e) {} location.replace("?settings"); };
   if (!tok) out();
   else fetchWithTimeout(BOT_URL + "/modme", 15000, { headers: { authorization: "Bearer " + tok } }).then(async r => {
     const j = await r.json().catch(() => ({}));
