@@ -786,6 +786,11 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
     </div>
     <p class="cp-err" id="homeErr" hidden></p>
   </section>
+  <section class="hero mod-box" id="homeRoll">
+    <h2>Giveaway roller</h2>
+    <p>Pick a fair winner from your Kick chat. Runs in your browser, nothing to add.</p>
+    <div class="row"><a class="btn primary" href="?tools">Open the roller</a></div>
+  </section>
   <section class="hero mod-box" id="homeMod">
     <h2>Mod tools</h2>
     <div class="row">
@@ -795,7 +800,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
   </section>
   <section class="hero mod-box" id="homeTg">
     <h2>ToolBot on Telegram</h2>
-    <p>ToolBot in your Telegram groups. Starting with Kick live alerts, with more on the way.</p>
+    <p>ToolBot in your Telegram groups and channels: Kick live alerts and giveaways.</p>
     <div class="row">
       <a class="btn primary" id="homeTgOpen" href="https://t.me/LiveToolBot" target="_blank" rel="noopener">Open @LiveToolBot</a>
     </div>
@@ -1226,9 +1231,9 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
             <div class="field">
               <label for="matchMode">Counts when the message</label>
               <select id="matchMode">
-                <option value="exact">is exactly the keyword</option>
-                <option value="word">contains the keyword</option>
-                <option value="starts">starts with the keyword</option>
+                <option value="exact">exact match</option>
+                <option value="word">contains it</option>
+                <option value="starts">starts with it</option>
               </select>
             </div>
           </div>
@@ -3200,6 +3205,7 @@ if (!OVERLAY) {
 // The tools page is only for approved streamers (their channel has ToolBot, added with a key from Jay or an
 // approved request). Signed in, the channel box is locked to their own channel.
 const ON_TOOLS = !OVERLAY && !params.has("c") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && (params.has("tools") || !!location.hash);
+if (ON_TOOLS) document.title = "Giveaway tools · ToolBot";
 let meChecked = false;
 const loginUrl = () => BOT_URL + "/login?back=" + encodeURIComponent(location.search);
 let autoConnected = false;
@@ -3348,7 +3354,7 @@ const HOME = !OVERLAY && !params.has("c") && !params.has("tools") && !params.has
 if (HOME) { document.body.classList.add("home"); $("homePage").hidden = false; document.title = "ToolBot · Giveaway roller and chat bot for Kick streamers"; }
 $("homeAdd").href = BOT_URL + "/allow"; $("menuAdd").href = BOT_URL + "/allow";
 if (HOME) {
-  if (streamer.tok) { $("homeAdd").hidden = true; $("homeTools").hidden = false; }
+  if (streamer.tok) { $("homeAdd").hidden = true; $("homeTools").hidden = false; $("homeRoll").hidden = true; }
   $("homeModIn").href = BOT_URL + "/modlogin";
   let ms = ""; try { ms = localStorage.getItem("kick-mod") || ""; } catch (e) {}
   if (ms) { $("homeModIn").hidden = true; $("homeModOpen").hidden = false; }
@@ -3375,6 +3381,7 @@ if (CHANPAGE !== null) {
   async function loadChanPage() {
     if (!CHANPAGE) {
       pill("", "ToolBot");
+      document.title = params.has("add") ? "Add ToolBot" : "Find a channel · ToolBot";
       if (params.has("add")) { $("cpTitle").textContent = "Add ToolBot"; $("cpLead").textContent = "Type your Kick channel to start."; }
       return;
     }
