@@ -79,6 +79,7 @@ const GT_CMDS = [
   ['approval', 'Approval', 'all', 'Check if someone is approved'],
   ['report', 'Reports', 'all', 'Report a message to the admins (or type @admin)'],
   ['reports', 'Reports', 'admin', 'Reports on or off'],
+  ['kicklinks', 'Kick links', 'admin', 'Kick links as live/offline cards: /kicklinks on, off, delete or reply'],
   ['disable', 'Commands', 'admin', 'Turn commands off in this group'],
   ['enable', 'Commands', 'admin', 'Turn them back on'],
   ['disabled', 'Commands', 'all', 'List the commands that are off'],
@@ -101,6 +102,7 @@ const GT_DEFAULTS = {
   flood: 0, flood_mode: 'mute', flood_time: 0,
   welcome_on: 0, welcome: '', goodbye_on: 0, goodbye: '', clean_welcome: 0, last_welcome: 0, clean_service: 0,
   rules: '', locks: [], bl: [], bl_mode: 'delete', bl_time: 0, reports: 1,
+  kl_on: 0, kl_mode: 'delete', kl_thumb: 1, // Kick links: off until an admin turns them on
 };
 
 // What /lock can block. Each test gets the message; admins and approved users are never affected.
@@ -613,6 +615,20 @@ async function gtCommand(env, msg, ctx, cmd, args, s) {
       await gtSave(env, chatId, { [f]: on });
       return gtSay(env, msg, `✅ ${on ? 'On' : 'Off'}.`);
     }
+    case 'kicklinks': {
+      const a = String(args[0] || '').toLowerCase(), on = onOff(a);
+      const now = () => `Kick links are <b>${s.kl_on ? 'on' : 'off'}</b> (${s.kl_mode === 'delete' ? 'the link is deleted and a card posted' : 'a card is posted as a reply'}).`;
+      if (on === null && a !== 'delete' && a !== 'reply') return gtSay(env, msg, now() + '\nUse <code>/kicklinks on</code>, <code>off</code>, <code>delete</code> or <code>reply</code>.');
+      if (!(await gtNeed(env, msg, null, 'admin'))) return;
+      const patch = on !== null ? { kl_on: on } : { kl_on: 1, kl_mode: a };
+      const s2 = await gtSave(env, chatId, patch);
+      let warn = '';
+      if (s2.kl_on && s2.kl_mode === 'delete') {
+        const me = await tg(env, 'getChatMember', { chat_id: chatId, user_id: await gtBotId(env) });
+        if (!(me.ok && me.result.status === 'administrator' && me.result.can_delete_messages)) warn = "\n⚠️ I can't delete messages here, so I'll reply under links instead. Make me an admin with <b>Delete messages</b>.";
+      }
+      return gtSay(env, msg, '✅ ' + (s2.kl_on ? `Kick links are on: ${s2.kl_mode === 'delete' ? 'I delete the link and post a card instead' : 'I reply under links with a card'}.` : 'Kick links are off.') + warn);
+    }
     case 'rules': {
       if (!s.rules) return gtSay(env, msg, 'This group has no rules set. Admins can add them with /setrules.');
       return gtSay(env, msg, `📜 <b>Rules of ${esc(msg.chat.title || 'this group')}</b>\n\n${s.rules}`);
@@ -820,6 +836,9 @@ async function gtMessage(env, msg, ctx) {
   }
   if (forOtherBot) return true;
 
+  // kick.com/<name> links -> live/offline cards
+  if (s.kl_on && !msg.is_automatic_forward && (await klHandle(env, msg, s))) return true;
+
   // #note
   const hash = /^#([\p{L}\p{N}_-]{1,40})$/u.exec((msg.text || '').trim().split(/\s+/)[0] || '');
   if (hash && !s.off.includes('get')) { await gtNote(env, msg, hash[1].toLowerCase(), false); return true; }
@@ -890,6 +909,7 @@ const GT_EDITABLE = {
   bl: (v) => Array.isArray(v) && v.length <= 300 && v.every((w) => typeof w === 'string' && w.trim() && w.length <= 60),
   bl_mode: (v) => GT_BL_ACTIONS.includes(v), bl_time: (v) => Number.isInteger(v) && v >= 0 && v <= 366 * 86400,
   off: (v) => Array.isArray(v) && v.every((n) => GT_INFO[n] && !GT_ALWAYS_ON.has(n)),
+  kl_on: (v) => v === 0 || v === 1, kl_mode: (v) => v === 'delete' || v === 'reply', kl_thumb: (v) => v === 0 || v === 1,
 };
 async function gtApi(env, uid, body) {
   const chatId = Number(body.chatId);
@@ -927,4 +947,144 @@ async function gtApi(env, uid, body) {
     return { data: { ok: true } };
   }
   return { status: 404, data: { error: 'Unknown action' } };
+}
+
+
+/* ---------- Kick links: someone posts kick.com/<name>, the bot posts a live/offline card for it ----------
+   Live status, title, category, viewers and live-since come from Kick's official API (cached a minute, so the
+   same link posted again doesn't ask Kick again; the cache is Cloudflare's, which costs no KV writes).
+   Kick's official API has no "last streamed" time for offline channels, so for that, in order:
+     1. Kick's website list of past streams (kick.com/api/v2/channels/<name>/videos): unofficial, only there when
+        the channel keeps VODs and Kick lets servers in. Times there are UTC.
+     2. When ToolBot itself last saw the channel live (noted whenever a lookup finds it live, at most every 10 min).
+     3. Otherwise just "offline" and the link. */
+const KL_NOT_CHANNELS = new Set(['categories', 'category', 'browse', 'following', 'search', 'video', 'videos', 'clips', 'clip',
+  'terms-of-service', 'privacy-policy', 'dmca-policy', 'community-guidelines', 'about', 'help', 'faq', 'careers', 'contact',
+  'login', 'signup', 'register', 'settings', 'dashboard', 'subscriptions', 'messages', 'notifications', 'api', 'creator',
+  'creators', 'app', 'apps', 'download', 'blog', 'press', 'brand', 'legal', 'support', 'stream', 'streams', 'live', 'mobile',
+  'popout', 'emotes', 'channels', 'drops', 'home', 'cookies', 'jobs', 'auth', 'oauth', 'kicks', 'shop', 'store', 'feed']);
+const KL_RE = /(?<![\w.@-])(?:https?:\/\/)?(?:www\.|m\.)?kick\.com\/([A-Za-z0-9_-]{2,40})(\/[^\s?#]*)?/gi;
+
+// the channel names linked in a message (at most 3), and the message text without those links
+function klLinks(msg) {
+  const text = msg.text || msg.caption || '';
+  const hidden = gtEnts(msg).filter((e) => e.type === 'text_link' && e.url).map((e) => e.url);
+  const slugs = [];
+  for (const src of [text, ...hidden]) {
+    for (const m of src.matchAll(KL_RE)) {
+      const slug = m[1].toLowerCase(), rest = (m[2] || '').replace(/\/+$/, '');
+      if (rest || KL_NOT_CHANNELS.has(slug) || slugs.includes(slug)) continue; // kick.com/x/videos/... etc. aren't channel links
+      slugs.push(slug);
+    }
+  }
+  const left = text.replace(KL_RE, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim();
+  return { slugs: slugs.slice(0, 3), left };
+}
+
+async function klLookup(env, slug) {
+  const mem = gtCached('kl' + slug, 30000);
+  if (mem) return mem;
+  const key = new Request('https://kick-links.cache/' + slug);
+  const cache = typeof caches !== 'undefined' ? caches.default : null;
+  if (cache) { const hit = await cache.match(key); if (hit) return gtPut('kl' + slug, await hit.json()); }
+  const c = (await kickChannels(env, [slug]))[slug];
+  let info = { missing: true };
+  if (c) {
+    const st = c.stream || {}, live = !!st.is_live;
+    const t = live && st.start_time ? Date.parse(st.start_time) : NaN;
+    info = {
+      slug: c.slug || slug, title: c.stream_title || '', category: (c.category && c.category.name) || '', live,
+      viewers: live && st.viewer_count != null ? Number(st.viewer_count) : null,
+      started: t > Date.parse('2010-01-01') ? t : null, thumb: live ? st.thumbnail || '' : '',
+    };
+    if (live) await klSeen(env, info.slug, info.started);
+    else info.last = await klLast(env, info.slug);
+  }
+  if (cache) await cache.put(key, new Response(JSON.stringify(info), { headers: { 'content-type': 'application/json', 'cache-control': 'max-age=' + (info.missing ? 300 : info.live ? 60 : 120) } }));
+  return gtPut('kl' + slug, info);
+}
+async function klSeen(env, slug, started) {
+  if (gtCached('kls' + slug, 600000)) return;
+  gtPut('kls' + slug, 1);
+  const now = Date.now();
+  await db(env, 'INSERT INTO kick_seen (slug, live_at, started) VALUES (?,?,?) ON CONFLICT(slug) DO UPDATE SET live_at=excluded.live_at, started=excluded.started WHERE excluded.live_at > kick_seen.live_at + 600000',
+    slug, now, started || null).run();
+}
+async function klLast(env, slug) {
+  try {
+    const r = await fetch('https://kick.com/api/v2/channels/' + encodeURIComponent(slug) + '/videos', { headers: { accept: 'application/json', 'user-agent': 'Mozilla/5.0' } });
+    if (r.ok) {
+      const list = await r.json();
+      const v = Array.isArray(list) ? list.find((x) => x && !x.is_live && (x.start_time || x.created_at)) : null;
+      if (v) {
+        const start = Date.parse(String(v.start_time || v.created_at).replace(' ', 'T') + 'Z');
+        if (start > 0) return { kind: 'vod', start, end: start + Math.max(0, Number(v.duration) || 0), title: v.session_title || '' };
+      }
+    }
+  } catch (_) {}
+  const row = await db(env, 'SELECT live_at, started FROM kick_seen WHERE slug=?', slug).first();
+  return row ? { kind: 'seen', end: row.live_at, start: row.started || null } : null;
+}
+
+function klAgo(ms) {
+  const m = Math.max(1, Math.round(ms / 60000));
+  if (m < 60) return m + (m === 1 ? ' minute' : ' minutes') + ' ago';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + (h === 1 ? ' hour' : ' hours') + ' ago';
+  const d = Math.round(h / 24);
+  if (d < 45) return d + (d === 1 ? ' day' : ' days') + ' ago';
+  const mo = Math.round(d / 30);
+  return mo < 12 ? mo + ' months ago' : 'over a year ago';
+}
+function klDur(ms) { const m = Math.max(1, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm'; }
+function klCard(info, by, quote) {
+  const name = esc(info.slug), lines = [];
+  if (info.live) {
+    lines.push(`🟢 <b>${name}</b> is live on Kick`);
+    if (info.title) lines.push(`<b>${esc(info.title)}</b>`);
+    const bits = [info.category && '🎮 ' + esc(info.category), info.viewers != null && '👀 ' + info.viewers.toLocaleString('en-US') + ' watching',
+      info.started && '⏱ live for ' + klDur(Date.now() - info.started)].filter(Boolean);
+    if (bits.length) lines.push(bits.join(' · '));
+  } else {
+    lines.push(`⚫ <b>${name}</b> is offline`);
+    const l = info.last;
+    if (l && l.kind === 'vod') lines.push(`🕒 Last streamed ${klAgo(Date.now() - l.end)}` + (l.end - l.start >= 60000 ? ` (${klDur(l.end - l.start)})` : ''));
+    else if (l) lines.push(`🕒 Last seen live ${klAgo(Date.now() - l.end)}`);
+    const title = (l && l.title) || info.title;
+    if (title) lines.push(`📝 ${esc(title)}`);
+  }
+  if (quote) lines.push('', `💬 ${esc(quote)}`);
+  lines.push('', `Shared by ${by}`);
+  return lines.join('\n');
+}
+
+// Returns true when it posted cards (the message is then dealt with).
+async function klHandle(env, msg, s) {
+  const { slugs, left } = klLinks(msg);
+  if (!slugs.length) return false;
+  const infos = [];
+  for (const slug of slugs) {
+    try { const i = await klLookup(env, slug); if (!i.missing) infos.push(i); } catch (e) { console.error('kick links', slug, e && e.message); }
+  }
+  if (!infos.length) return false; // not real channels, or Kick didn't answer: leave the message alone
+  const chatId = msg.chat.id, where = gtWhere(msg);
+  const anon = msg.sender_chat && (msg.sender_chat.id === chatId || msg.sender_chat.type === 'channel');
+  const by = anon ? '<b>' + esc(msg.sender_chat.title || 'the group') + '</b>' : msg.from && msg.from.username ? '@' + esc(msg.from.username) : msg.from ? gtTag(msg.from) : 'someone';
+  let deleted = false;
+  if (s.kl_mode === 'delete') deleted = !!(await tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id })).ok; // no right to delete: reply instead
+  // when the link was deleted, keep what else they wrote, and keep their reply-to
+  const quote = deleted ? left.slice(0, 300) : '';
+  const r = msg.reply_to_message;
+  const replyTo = !deleted ? msg.message_id : r && !r.forum_topic_created ? r.message_id : null;
+  for (let i = 0; i < infos.length; i++) {
+    const info = infos[i], url = 'https://kick.com/' + info.slug;
+    const thumb = info.live && s.kl_thumb && /^https:\/\//.test(info.thumb) ? info.thumb + (info.thumb.includes('?') ? '' : '?t=' + Math.floor(Date.now() / 60000)) : '';
+    await tg(env, 'sendMessage', {
+      chat_id: chatId, ...where, parse_mode: 'HTML', text: klCard(info, by, i === 0 ? quote : ''),
+      reply_markup: { inline_keyboard: [[{ text: info.live ? '▶️ Watch on Kick' : '🔗 Open on Kick', url }]] },
+      link_preview_options: thumb ? { url: thumb, prefer_large_media: true, show_above_text: true } : { is_disabled: true },
+      ...(replyTo ? { reply_parameters: { message_id: replyTo, allow_sending_without_reply: true } } : {}),
+    });
+  }
+  return true;
 }
