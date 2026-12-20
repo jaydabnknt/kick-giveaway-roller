@@ -6,14 +6,14 @@ import fs from 'node:fs';
 const root = new URL('..', import.meta.url);
 const file = new URL('worker.js', root);
 let w = fs.readFileSync(file, 'utf8');
-for (const [name, src] of [['APP_HTML', 'src/app.html'], ['CONNECT_HTML', 'src/connect.html']]) {
+for (const [name, src] of [['APP_HTML', 'src/app.html'], ['CONNECT_HTML', 'src/connect.html'], ['PLAY_HTML', 'src/play.html']]) {
   const html = fs.readFileSync(new URL(src, root), 'utf8');
   const a = w.indexOf(`// ${name}_START`), b = w.indexOf(`// ${name}_END`);
   if (a < 0 || b < 0) throw new Error(`${name} markers not found in worker.js`);
   w = w.slice(0, a) + `// ${name}_START (generated from ${src} by scripts/build-app.mjs)\nconst ${name} = ` + JSON.stringify(html) + ';\n' + w.slice(b);
 }
 // the group tools and raffle code: pasted in as is
-for (const [name, src] of [['GROUP_TOOLS', 'src/group-tools.js'], ['RAFFLES', 'src/raffles.js']]) {
+for (const [name, src] of [['GROUP_TOOLS', 'src/group-tools.js'], ['RAFFLES', 'src/raffles.js'], ['CARDS', 'src/cards.js']]) {
   const code = fs.readFileSync(new URL(src, root), 'utf8');
   const a = w.indexOf(`// ${name}_START`), b = w.indexOf(`// ${name}_END`);
   if (a < 0 || b < 0) throw new Error(`${name} markers not found in worker.js`);
