@@ -2771,11 +2771,1519 @@ async function rafTick(env, windowMs) {
 
 // RAFFLES_END
 
+// ENGINE_START (copied from src/engine.js by scripts/build-app.mjs; edit that file, not this)
+/* uno-engine (https://github.com/danguilherme/uno, commit 1961ac2) with its dependencies "shuffle" and "events",
+   bundled with esbuild into one block that defines CC_ENGINE. The only change: Math.random was swapped for ccRand
+   (crypto random numbers, defined in src/cards.js) when bundling:
+     esbuild src/uno-engine.ts --bundle --format=iife --global-name=CC_ENGINE --platform=neutral
+             --main-fields=main,module --target=es2022 --define:Math.random=ccRand --legal-comments=none
+
+MIT License
+
+Copyright (c) 2018 Guilherme Ventura
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+*/
+var CC_ENGINE = (() => {
+  var __create = Object.create;
+  var __defProp = Object.defineProperty;
+  var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
+  var __getOwnPropNames = Object.getOwnPropertyNames;
+  var __getProtoOf = Object.getPrototypeOf;
+  var __hasOwnProp = Object.prototype.hasOwnProperty;
+  var __commonJS = (cb, mod) => function __require() {
+    try {
+      return mod || (0, cb[__getOwnPropNames(cb)[0]])((mod = { exports: {} }).exports, mod), mod.exports;
+    } catch (e) {
+      throw mod = 0, e;
+    }
+  };
+  var __export = (target, all) => {
+    for (var name in all)
+      __defProp(target, name, { get: all[name], enumerable: true });
+  };
+  var __copyProps = (to, from, except, desc) => {
+    if (from && typeof from === "object" || typeof from === "function") {
+      for (let key of __getOwnPropNames(from))
+        if (!__hasOwnProp.call(to, key) && key !== except)
+          __defProp(to, key, { get: () => from[key], enumerable: !(desc = __getOwnPropDesc(from, key)) || desc.enumerable });
+    }
+    return to;
+  };
+  var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__getProtoOf(mod)) : {}, __copyProps(
+    // If the importer is in node compatibility mode or this is not an ESM
+    // file that has been converted to a CommonJS file using a Babel-
+    // compatible transform (i.e. "__esModule" has not been set), then set
+    // "default" to the CommonJS "module.exports" for node compatibility.
+    isNodeMode || !mod || !mod.__esModule ? __defProp(target, "default", { value: mod, enumerable: true }) : target,
+    mod
+  ));
+  var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
+
+  // node_modules/shuffle/src/deck.js
+  var require_deck = __commonJS({
+    "node_modules/shuffle/src/deck.js"(exports, module) {
+      module.exports = function(cards, random) {
+        this.reset = function() {
+          this.cards = cards.slice(0);
+          this.length = this.cards.length;
+        };
+        this.shuffle = function() {
+          fisherYates(this.cards);
+        };
+        this.reset();
+        this.shuffle();
+        this.deal = function(numberOfCards, arrayOfHands) {
+          for (var i = 0; i < numberOfCards; i++) {
+            for (var j = 0; j < arrayOfHands.length; j++) {
+              if (!arrayOfHands[j] || !arrayOfHands[j].push) {
+                throw new Error("Deck#deal | Undefined Hand");
+              }
+              arrayOfHands[j].push(this.cards.pop());
+            }
+          }
+          this.length = this.cards.length;
+        };
+        this.draw = function(num) {
+          if (!num || num <= 1) {
+            this.length = this.cards.length - 1;
+            return this.cards.pop();
+          }
+          var ret = [];
+          for (var i = 0; i < num; i++)
+            ret.push(this.cards.pop());
+          this.length = this.cards.length;
+          return ret;
+        };
+        this.drawFromBottomOfDeck = function(num) {
+          if (!num || num < 1) {
+            num = 1;
+          }
+          var ret = [];
+          for (var i = 0; i < num; i++) {
+            ret.push(this.cards.shift());
+          }
+          this.length = this.cards.length;
+          if (ret.length === 1) {
+            return ret[0];
+          } else {
+            return ret;
+          }
+        };
+        this.drawRandom = function(num) {
+          var _draw = function() {
+            var index = Math.floor(random() * this.cards.length);
+            var card = this.cards[index];
+            this.cards.splice(index, 1);
+            this.length = this.cards.length;
+            return card;
+          };
+          if (!num || num <= 1) {
+            return _draw.apply(this);
+          } else {
+            var cards2 = [];
+            for (var i = 0; i < num; i++) {
+              cards2.push(_draw.apply(this));
+            }
+            return cards2;
+          }
+        };
+        this.putOnTopOfDeck = function(cards2) {
+          if (!cards2 instanceof Array)
+            this.cards.push(cards2);
+          else
+            for (var i = 0; i < cards2.length; i++)
+              this.cards.push(cards2[i]);
+          this.length = this.cards.length;
+        };
+        this.putOnBottomOfDeck = function(cards2) {
+          if (!cards2 instanceof Array)
+            this.cards.unshift(cards2);
+          else
+            for (var i = 0; i < cards2.length; i++)
+              this.cards.unshift(cards2[i]);
+          this.length = this.cards.length;
+        };
+        function fisherYates(arr) {
+          var i = arr.length;
+          if (i === 0)
+            return false;
+          while (--i) {
+            var j = Math.floor(random() * (i + 1));
+            var tempi = arr[i];
+            var tempj = arr[j];
+            arr[i] = tempj;
+            arr[j] = tempi;
+          }
+        }
+      };
+    }
+  });
+
+  // node_modules/shuffle/src/playingCard.js
+  var require_playingCard = __commonJS({
+    "node_modules/shuffle/src/playingCard.js"(exports, module) {
+      module.exports = function(suit, description, sort) {
+        this.suit = suit;
+        this.description = description;
+        this.sort = sort;
+        this.toString = function() {
+          return this.description + " of " + this.suit + "s";
+        };
+        this.toShortDisplayString = function() {
+          var suit2 = this.suit.substring(0, 1);
+          var value;
+          switch (this.sort) {
+            case 11:
+              value = "J";
+              break;
+            case 12:
+              value = "Q";
+              break;
+            case 13:
+              value = "K";
+              break;
+            case 14:
+              value = "A";
+              break;
+            default:
+              value = this.sort;
+          }
+          return value + suit2;
+        };
+      };
+    }
+  });
+
+  // node_modules/shuffle/src/playingCardDeck.js
+  var require_playingCardDeck = __commonJS({
+    "node_modules/shuffle/src/playingCardDeck.js"(exports, module) {
+      var playingCard = require_playingCard();
+      module.exports = function() {
+        this.cards = [
+          new playingCard("Club", "Two", 2),
+          new playingCard("Club", "Three", 3),
+          new playingCard("Club", "Four", 4),
+          new playingCard("Club", "Five", 5),
+          new playingCard("Club", "Six", 6),
+          new playingCard("Club", "Seven", 7),
+          new playingCard("Club", "Eight", 8),
+          new playingCard("Club", "Nine", 9),
+          new playingCard("Club", "Ten", 10),
+          new playingCard("Club", "Jack", 11),
+          new playingCard("Club", "Queen", 12),
+          new playingCard("Club", "King", 13),
+          new playingCard("Club", "Ace", 14),
+          new playingCard("Diamond", "Two", 2),
+          new playingCard("Diamond", "Three", 3),
+          new playingCard("Diamond", "Four", 4),
+          new playingCard("Diamond", "Five", 5),
+          new playingCard("Diamond", "Six", 6),
+          new playingCard("Diamond", "Seven", 7),
+          new playingCard("Diamond", "Eight", 8),
+          new playingCard("Diamond", "Nine", 9),
+          new playingCard("Diamond", "Ten", 10),
+          new playingCard("Diamond", "Jack", 11),
+          new playingCard("Diamond", "Queen", 12),
+          new playingCard("Diamond", "King", 13),
+          new playingCard("Diamond", "Ace", 14),
+          new playingCard("Heart", "Two", 2),
+          new playingCard("Heart", "Three", 3),
+          new playingCard("Heart", "Four", 4),
+          new playingCard("Heart", "Five", 5),
+          new playingCard("Heart", "Six", 6),
+          new playingCard("Heart", "Seven", 7),
+          new playingCard("Heart", "Eight", 8),
+          new playingCard("Heart", "Nine", 9),
+          new playingCard("Heart", "Ten", 10),
+          new playingCard("Heart", "Jack", 11),
+          new playingCard("Heart", "Queen", 12),
+          new playingCard("Heart", "King", 13),
+          new playingCard("Heart", "Ace", 14),
+          new playingCard("Spade", "Two", 2),
+          new playingCard("Spade", "Three", 3),
+          new playingCard("Spade", "Four", 4),
+          new playingCard("Spade", "Five", 5),
+          new playingCard("Spade", "Six", 6),
+          new playingCard("Spade", "Seven", 7),
+          new playingCard("Spade", "Eight", 8),
+          new playingCard("Spade", "Nine", 9),
+          new playingCard("Spade", "Ten", 10),
+          new playingCard("Spade", "Jack", 11),
+          new playingCard("Spade", "Queen", 12),
+          new playingCard("Spade", "King", 13),
+          new playingCard("Spade", "Ace", 14)
+        ];
+      };
+    }
+  });
+
+  // node_modules/shuffle/src/index.js
+  var require_src = __commonJS({
+    "node_modules/shuffle/src/index.js"(exports, module) {
+      var deck = require_deck();
+      var playingCardDeck = require_playingCardDeck();
+      var shuffle2 = module.exports = {};
+      var defaultOptions = {
+        deck: new playingCardDeck().cards,
+        numberOfDecks: 1,
+        random: function() {
+          return ccRand();
+        }
+      };
+      shuffle2.playingCards = function() {
+        return new playingCardDeck().cards;
+      };
+      shuffle2.shuffle = function(options) {
+        if (!options)
+          options = defaultOptions;
+        if (!options.deck) {
+          options.deck = defaultOptions.deck;
+        }
+        if (options.numberOfDecks) {
+          var oneDeck = options.deck;
+          for (var i = 0; i < options.numberOfDecks - 1; i++) {
+            options.deck = options.deck.concat(oneDeck);
+          }
+        }
+        if (!options.random) {
+          options.random = defaultOptions.random;
+        }
+        return new deck(options.deck, options.random);
+      };
+    }
+  });
+
+  // node_modules/events/events.js
+  var require_events = __commonJS({
+    "node_modules/events/events.js"(exports, module) {
+      "use strict";
+      var R = typeof Reflect === "object" ? Reflect : null;
+      var ReflectApply = R && typeof R.apply === "function" ? R.apply : function ReflectApply2(target, receiver, args) {
+        return Function.prototype.apply.call(target, receiver, args);
+      };
+      var ReflectOwnKeys;
+      if (R && typeof R.ownKeys === "function") {
+        ReflectOwnKeys = R.ownKeys;
+      } else if (Object.getOwnPropertySymbols) {
+        ReflectOwnKeys = function ReflectOwnKeys2(target) {
+          return Object.getOwnPropertyNames(target).concat(Object.getOwnPropertySymbols(target));
+        };
+      } else {
+        ReflectOwnKeys = function ReflectOwnKeys2(target) {
+          return Object.getOwnPropertyNames(target);
+        };
+      }
+      function ProcessEmitWarning(warning) {
+        if (console && console.warn) console.warn(warning);
+      }
+      var NumberIsNaN = Number.isNaN || function NumberIsNaN2(value) {
+        return value !== value;
+      };
+      function EventEmitter2() {
+        EventEmitter2.init.call(this);
+      }
+      module.exports = EventEmitter2;
+      module.exports.once = once;
+      EventEmitter2.EventEmitter = EventEmitter2;
+      EventEmitter2.prototype._events = void 0;
+      EventEmitter2.prototype._eventsCount = 0;
+      EventEmitter2.prototype._maxListeners = void 0;
+      var defaultMaxListeners = 10;
+      function checkListener(listener) {
+        if (typeof listener !== "function") {
+          throw new TypeError('The "listener" argument must be of type Function. Received type ' + typeof listener);
+        }
+      }
+      Object.defineProperty(EventEmitter2, "defaultMaxListeners", {
+        enumerable: true,
+        get: function() {
+          return defaultMaxListeners;
+        },
+        set: function(arg) {
+          if (typeof arg !== "number" || arg < 0 || NumberIsNaN(arg)) {
+            throw new RangeError('The value of "defaultMaxListeners" is out of range. It must be a non-negative number. Received ' + arg + ".");
+          }
+          defaultMaxListeners = arg;
+        }
+      });
+      EventEmitter2.init = function() {
+        if (this._events === void 0 || this._events === Object.getPrototypeOf(this)._events) {
+          this._events = /* @__PURE__ */ Object.create(null);
+          this._eventsCount = 0;
+        }
+        this._maxListeners = this._maxListeners || void 0;
+      };
+      EventEmitter2.prototype.setMaxListeners = function setMaxListeners(n) {
+        if (typeof n !== "number" || n < 0 || NumberIsNaN(n)) {
+          throw new RangeError('The value of "n" is out of range. It must be a non-negative number. Received ' + n + ".");
+        }
+        this._maxListeners = n;
+        return this;
+      };
+      function _getMaxListeners(that) {
+        if (that._maxListeners === void 0)
+          return EventEmitter2.defaultMaxListeners;
+        return that._maxListeners;
+      }
+      EventEmitter2.prototype.getMaxListeners = function getMaxListeners() {
+        return _getMaxListeners(this);
+      };
+      EventEmitter2.prototype.emit = function emit(type) {
+        var args = [];
+        for (var i = 1; i < arguments.length; i++) args.push(arguments[i]);
+        var doError = type === "error";
+        var events = this._events;
+        if (events !== void 0)
+          doError = doError && events.error === void 0;
+        else if (!doError)
+          return false;
+        if (doError) {
+          var er;
+          if (args.length > 0)
+            er = args[0];
+          if (er instanceof Error) {
+            throw er;
+          }
+          var err = new Error("Unhandled error." + (er ? " (" + er.message + ")" : ""));
+          err.context = er;
+          throw err;
+        }
+        var handler = events[type];
+        if (handler === void 0)
+          return false;
+        if (typeof handler === "function") {
+          ReflectApply(handler, this, args);
+        } else {
+          var len = handler.length;
+          var listeners = arrayClone(handler, len);
+          for (var i = 0; i < len; ++i)
+            ReflectApply(listeners[i], this, args);
+        }
+        return true;
+      };
+      function _addListener(target, type, listener, prepend) {
+        var m;
+        var events;
+        var existing;
+        checkListener(listener);
+        events = target._events;
+        if (events === void 0) {
+          events = target._events = /* @__PURE__ */ Object.create(null);
+          target._eventsCount = 0;
+        } else {
+          if (events.newListener !== void 0) {
+            target.emit(
+              "newListener",
+              type,
+              listener.listener ? listener.listener : listener
+            );
+            events = target._events;
+          }
+          existing = events[type];
+        }
+        if (existing === void 0) {
+          existing = events[type] = listener;
+          ++target._eventsCount;
+        } else {
+          if (typeof existing === "function") {
+            existing = events[type] = prepend ? [listener, existing] : [existing, listener];
+          } else if (prepend) {
+            existing.unshift(listener);
+          } else {
+            existing.push(listener);
+          }
+          m = _getMaxListeners(target);
+          if (m > 0 && existing.length > m && !existing.warned) {
+            existing.warned = true;
+            var w = new Error("Possible EventEmitter memory leak detected. " + existing.length + " " + String(type) + " listeners added. Use emitter.setMaxListeners() to increase limit");
+            w.name = "MaxListenersExceededWarning";
+            w.emitter = target;
+            w.type = type;
+            w.count = existing.length;
+            ProcessEmitWarning(w);
+          }
+        }
+        return target;
+      }
+      EventEmitter2.prototype.addListener = function addListener(type, listener) {
+        return _addListener(this, type, listener, false);
+      };
+      EventEmitter2.prototype.on = EventEmitter2.prototype.addListener;
+      EventEmitter2.prototype.prependListener = function prependListener(type, listener) {
+        return _addListener(this, type, listener, true);
+      };
+      function onceWrapper() {
+        if (!this.fired) {
+          this.target.removeListener(this.type, this.wrapFn);
+          this.fired = true;
+          if (arguments.length === 0)
+            return this.listener.call(this.target);
+          return this.listener.apply(this.target, arguments);
+        }
+      }
+      function _onceWrap(target, type, listener) {
+        var state = { fired: false, wrapFn: void 0, target, type, listener };
+        var wrapped = onceWrapper.bind(state);
+        wrapped.listener = listener;
+        state.wrapFn = wrapped;
+        return wrapped;
+      }
+      EventEmitter2.prototype.once = function once2(type, listener) {
+        checkListener(listener);
+        this.on(type, _onceWrap(this, type, listener));
+        return this;
+      };
+      EventEmitter2.prototype.prependOnceListener = function prependOnceListener(type, listener) {
+        checkListener(listener);
+        this.prependListener(type, _onceWrap(this, type, listener));
+        return this;
+      };
+      EventEmitter2.prototype.removeListener = function removeListener(type, listener) {
+        var list, events, position, i, originalListener;
+        checkListener(listener);
+        events = this._events;
+        if (events === void 0)
+          return this;
+        list = events[type];
+        if (list === void 0)
+          return this;
+        if (list === listener || list.listener === listener) {
+          if (--this._eventsCount === 0)
+            this._events = /* @__PURE__ */ Object.create(null);
+          else {
+            delete events[type];
+            if (events.removeListener)
+              this.emit("removeListener", type, list.listener || listener);
+          }
+        } else if (typeof list !== "function") {
+          position = -1;
+          for (i = list.length - 1; i >= 0; i--) {
+            if (list[i] === listener || list[i].listener === listener) {
+              originalListener = list[i].listener;
+              position = i;
+              break;
+            }
+          }
+          if (position < 0)
+            return this;
+          if (position === 0)
+            list.shift();
+          else {
+            spliceOne(list, position);
+          }
+          if (list.length === 1)
+            events[type] = list[0];
+          if (events.removeListener !== void 0)
+            this.emit("removeListener", type, originalListener || listener);
+        }
+        return this;
+      };
+      EventEmitter2.prototype.off = EventEmitter2.prototype.removeListener;
+      EventEmitter2.prototype.removeAllListeners = function removeAllListeners(type) {
+        var listeners, events, i;
+        events = this._events;
+        if (events === void 0)
+          return this;
+        if (events.removeListener === void 0) {
+          if (arguments.length === 0) {
+            this._events = /* @__PURE__ */ Object.create(null);
+            this._eventsCount = 0;
+          } else if (events[type] !== void 0) {
+            if (--this._eventsCount === 0)
+              this._events = /* @__PURE__ */ Object.create(null);
+            else
+              delete events[type];
+          }
+          return this;
+        }
+        if (arguments.length === 0) {
+          var keys = Object.keys(events);
+          var key;
+          for (i = 0; i < keys.length; ++i) {
+            key = keys[i];
+            if (key === "removeListener") continue;
+            this.removeAllListeners(key);
+          }
+          this.removeAllListeners("removeListener");
+          this._events = /* @__PURE__ */ Object.create(null);
+          this._eventsCount = 0;
+          return this;
+        }
+        listeners = events[type];
+        if (typeof listeners === "function") {
+          this.removeListener(type, listeners);
+        } else if (listeners !== void 0) {
+          for (i = listeners.length - 1; i >= 0; i--) {
+            this.removeListener(type, listeners[i]);
+          }
+        }
+        return this;
+      };
+      function _listeners(target, type, unwrap) {
+        var events = target._events;
+        if (events === void 0)
+          return [];
+        var evlistener = events[type];
+        if (evlistener === void 0)
+          return [];
+        if (typeof evlistener === "function")
+          return unwrap ? [evlistener.listener || evlistener] : [evlistener];
+        return unwrap ? unwrapListeners(evlistener) : arrayClone(evlistener, evlistener.length);
+      }
+      EventEmitter2.prototype.listeners = function listeners(type) {
+        return _listeners(this, type, true);
+      };
+      EventEmitter2.prototype.rawListeners = function rawListeners(type) {
+        return _listeners(this, type, false);
+      };
+      EventEmitter2.listenerCount = function(emitter, type) {
+        if (typeof emitter.listenerCount === "function") {
+          return emitter.listenerCount(type);
+        } else {
+          return listenerCount.call(emitter, type);
+        }
+      };
+      EventEmitter2.prototype.listenerCount = listenerCount;
+      function listenerCount(type) {
+        var events = this._events;
+        if (events !== void 0) {
+          var evlistener = events[type];
+          if (typeof evlistener === "function") {
+            return 1;
+          } else if (evlistener !== void 0) {
+            return evlistener.length;
+          }
+        }
+        return 0;
+      }
+      EventEmitter2.prototype.eventNames = function eventNames() {
+        return this._eventsCount > 0 ? ReflectOwnKeys(this._events) : [];
+      };
+      function arrayClone(arr, n) {
+        var copy = new Array(n);
+        for (var i = 0; i < n; ++i)
+          copy[i] = arr[i];
+        return copy;
+      }
+      function spliceOne(list, index) {
+        for (; index + 1 < list.length; index++)
+          list[index] = list[index + 1];
+        list.pop();
+      }
+      function unwrapListeners(arr) {
+        var ret = new Array(arr.length);
+        for (var i = 0; i < ret.length; ++i) {
+          ret[i] = arr[i].listener || arr[i];
+        }
+        return ret;
+      }
+      function once(emitter, name) {
+        return new Promise(function(resolve, reject) {
+          function errorListener(err) {
+            emitter.removeListener(name, resolver);
+            reject(err);
+          }
+          function resolver() {
+            if (typeof emitter.removeListener === "function") {
+              emitter.removeListener("error", errorListener);
+            }
+            resolve([].slice.call(arguments));
+          }
+          ;
+          eventTargetAgnosticAddListener(emitter, name, resolver, { once: true });
+          if (name !== "error") {
+            addErrorHandlerIfEventEmitter(emitter, errorListener, { once: true });
+          }
+        });
+      }
+      function addErrorHandlerIfEventEmitter(emitter, handler, flags) {
+        if (typeof emitter.on === "function") {
+          eventTargetAgnosticAddListener(emitter, "error", handler, flags);
+        }
+      }
+      function eventTargetAgnosticAddListener(emitter, name, listener, flags) {
+        if (typeof emitter.on === "function") {
+          if (flags.once) {
+            emitter.once(name, listener);
+          } else {
+            emitter.on(name, listener);
+          }
+        } else if (typeof emitter.addEventListener === "function") {
+          emitter.addEventListener(name, function wrapListener(arg) {
+            if (flags.once) {
+              emitter.removeEventListener(name, wrapListener);
+            }
+            listener(arg);
+          });
+        } else {
+          throw new TypeError('The "emitter" argument must be of type EventEmitter. Received type ' + typeof emitter);
+        }
+      }
+    }
+  });
+
+  // ../src/src/uno-engine.ts
+  var uno_engine_exports = {};
+  __export(uno_engine_exports, {
+    BeforeCardPlayEvent: () => BeforeCardPlayEvent,
+    BeforeDrawEvent: () => BeforeDrawEvent,
+    BeforePassEvent: () => BeforePassEvent,
+    Card: () => Card,
+    CardPlayEvent: () => CardPlayEvent,
+    Color: () => Color,
+    CumulativeDrawFour: () => cumulative_draw_four_default,
+    CumulativeDrawTwo: () => cumulative_draw_two_default,
+    DrawEvent: () => DrawEvent,
+    Game: () => Game,
+    GameDirection: () => GameDirection,
+    GameEndEvent: () => GameEndEvent,
+    JumpIn: () => jump_in_default,
+    NextPlayerEvent: () => NextPlayerEvent,
+    Player: () => Player,
+    Value: () => Value,
+    colors: () => colors,
+    isValidColor: () => isValidColor,
+    isValidValue: () => isValidValue,
+    isWild: () => isWild,
+    values: () => values
+  });
+
+  // ../src/src/card/colors.ts
+  var Color = /* @__PURE__ */ ((Color3) => {
+    Color3[Color3["RED"] = 1] = "RED";
+    Color3[Color3["BLUE"] = 2] = "BLUE";
+    Color3[Color3["GREEN"] = 3] = "GREEN";
+    Color3[Color3["YELLOW"] = 4] = "YELLOW";
+    return Color3;
+  })(Color || {});
+  var colors = [1 /* RED */, 2 /* BLUE */, 3 /* GREEN */, 4 /* YELLOW */];
+  function isValidColor(color) {
+    return colors.indexOf(color) !== -1;
+  }
+
+  // ../src/src/card/values.ts
+  var Value = /* @__PURE__ */ ((Value2) => {
+    Value2[Value2["ZERO"] = 0] = "ZERO";
+    Value2[Value2["ONE"] = 1] = "ONE";
+    Value2[Value2["TWO"] = 2] = "TWO";
+    Value2[Value2["THREE"] = 3] = "THREE";
+    Value2[Value2["FOUR"] = 4] = "FOUR";
+    Value2[Value2["FIVE"] = 5] = "FIVE";
+    Value2[Value2["SIX"] = 6] = "SIX";
+    Value2[Value2["SEVEN"] = 7] = "SEVEN";
+    Value2[Value2["EIGHT"] = 8] = "EIGHT";
+    Value2[Value2["NINE"] = 9] = "NINE";
+    Value2[Value2["DRAW_TWO"] = 10] = "DRAW_TWO";
+    Value2[Value2["REVERSE"] = 11] = "REVERSE";
+    Value2[Value2["SKIP"] = 12] = "SKIP";
+    Value2[Value2["WILD"] = 13] = "WILD";
+    Value2[Value2["WILD_DRAW_FOUR"] = 14] = "WILD_DRAW_FOUR";
+    return Value2;
+  })(Value || {});
+  var values = [
+    0 /* ZERO */,
+    1 /* ONE */,
+    2 /* TWO */,
+    3 /* THREE */,
+    4 /* FOUR */,
+    5 /* FIVE */,
+    6 /* SIX */,
+    7 /* SEVEN */,
+    8 /* EIGHT */,
+    9 /* NINE */,
+    10 /* DRAW_TWO */,
+    11 /* REVERSE */,
+    12 /* SKIP */,
+    13 /* WILD */,
+    14 /* WILD_DRAW_FOUR */
+  ];
+  function isWild(value) {
+    return value === 13 /* WILD */ || value === 14 /* WILD_DRAW_FOUR */;
+  }
+  function isValidValue(value) {
+    return values.indexOf(value) !== -1;
+  }
+
+  // ../src/src/card/card.ts
+  var Card = class {
+    constructor(value, color) {
+      if (!isWild(value) && color === void 0) {
+        throw Error("Only wild cards can be initialized with no color");
+      }
+      this.value = value;
+      this.color = color;
+    }
+    get value() {
+      return this._value;
+    }
+    set value(value) {
+      if (this._value !== void 0 && !this.isWildCard())
+        throw new Error("Card values cannot be changed.");
+      else if (!isValidValue(value))
+        throw new Error("The value must be a value from Value enum.");
+      this._value = value;
+    }
+    /**
+     * Index of the card color (from 0 to 3).
+     *
+     * WILD and WILD DRAW FOUR will not have this property set at start,
+     * leaving it `undefined` until user sets it.
+     */
+    get color() {
+      return this._color;
+    }
+    /**
+     * @throws if trying to change the color of a non-wild card.
+     * @throws if trying to set this to an unexistent color.
+     */
+    set color(color) {
+      if (this._color !== void 0 && !this.isWildCard())
+        throw new Error("Only wild cards can have theirs colors changed.");
+      else if (color !== void 0 && !isValidColor(color))
+        throw new Error("The color must be a value from Color enum.");
+      this._color = color;
+    }
+    isWildCard() {
+      return isWild(this.value);
+    }
+    isSpecialCard() {
+      return this.isWildCard() || this.value === 10 /* DRAW_TWO */ || this.value === 11 /* REVERSE */ || this.value === 12 /* SKIP */;
+    }
+    /**
+     * Checks if this card instance may be played upon
+     * the given card.
+     *
+     * @example
+     *
+     * const blueZero = new Card(CardValue.ZERO, CardColor.BLUE);
+     * const wild = new Card(CardValue.WILD);
+     * const redSkip = new Card(CardValue.SKIP, CardColor.RED);
+     * blueZero.matches(redSkip);
+     * //> false
+     * blueZero.matches(new Card(CardValue.ZERO, CardColor.YELLOW));
+     * //> true
+     * wild.matches(redSkip);
+     * //> true
+     *
+     * @throws If any of the cards don't have their colors set.
+     *
+     * @param other The card to be compared with
+     */
+    matches(other) {
+      if (this.isWildCard()) return true;
+      else if (this.color === void 0 || other.color === void 0)
+        throw new Error(
+          "Both cards must have theirs colors set before comparing"
+        );
+      return other.value === this.value || other.color === this.color;
+    }
+    get score() {
+      switch (this.value) {
+        case 10 /* DRAW_TWO */:
+        case 12 /* SKIP */:
+        case 11 /* REVERSE */:
+          return 20;
+        case 13 /* WILD */:
+        case 14 /* WILD_DRAW_FOUR */:
+          return 50;
+        default:
+          return this.value;
+      }
+    }
+    /**
+     * Check if the card exactly equals with the provided values.
+     *
+     * If `color` is not specified, only `value` is checked.
+     *
+     * @param value Value to check against
+     * @param color Color to check against
+     */
+    is(value, color) {
+      let matches = this.value === value;
+      if (!!color) matches = matches && this.color === color;
+      return matches;
+    }
+    toString() {
+      return `${Color[this.color] || "NO_COLOR"} ${Value[this.value]}`;
+    }
+  };
+
+  // ../src/src/events/event.ts
+  var defaults = {
+    isCancelable: true
+  };
+  var Event = class {
+    get type() {
+      return this._type;
+    }
+    get isCancelable() {
+      return this._isCancelable;
+    }
+    get canceled() {
+      return this._canceled;
+    }
+    constructor(type, options) {
+      if (!type) throw new Error("Event type is mandatory");
+      options = Object.assign({}, defaults, options);
+      if (typeof options.isCancelable === "undefined")
+        options.isCancelable = true;
+      this._type = type;
+      this._isCancelable = options.isCancelable;
+      this._canceled = false;
+    }
+    preventDefault() {
+      if (this.isCancelable) this._canceled = true;
+    }
+  };
+
+  // ../src/src/events/game-events.ts
+  var BeforeDrawEvent = class extends Event {
+    /**
+     * @param {Player} player   The player will draw
+     * @param {number} quantity The quantity of cards will be drawn
+     */
+    constructor(player, quantity) {
+      super("beforedraw");
+      this.player = player;
+      this.quantity = quantity;
+    }
+  };
+  var DrawEvent = class extends Event {
+    /**
+     * @param {Player} player The player that has drawn
+     * @param {Card[]} cards The cards that were drawn
+     */
+    constructor(player, cards) {
+      super("draw");
+      this.player = player;
+      this.cards = cards;
+    }
+  };
+  var BeforePassEvent = class extends Event {
+    /**
+     * @param {Player} player The player that will pass
+     */
+    constructor(player) {
+      super("beforepass");
+      this.player = player;
+    }
+  };
+  var BeforeCardPlayEvent = class extends Event {
+    /**
+     * @param {Card} card The card that will be played
+     * @param {Player} player The player that will play
+     */
+    constructor(card, player) {
+      super("beforecardplay");
+      this.card = card;
+      this.player = player;
+    }
+  };
+  var CardPlayEvent = class extends Event {
+    /**
+     * @param {Card} card The card that was played
+     * @param {Player} player The player that played
+     */
+    constructor(card, player) {
+      super("cardplay");
+      this.card = card;
+      this.player = player;
+    }
+  };
+  var NextPlayerEvent = class extends Event {
+    /**
+     * @param {Player} player The new player
+     */
+    constructor(player) {
+      super("nextplayer");
+      this.player = player;
+    }
+  };
+  var GameEndEvent = class extends Event {
+    /**
+     * @param {Player} winner The big winner
+     * @param {number} score Player's final score
+     */
+    constructor(winner, score) {
+      super("end", {
+        isCancelable: false
+      });
+      this.winner = winner;
+      this.score = score;
+    }
+  };
+
+  // ../src/src/deck.ts
+  var import_shuffle = __toESM(require_src());
+  function createUnoDeck() {
+    const deck = [];
+    const createCards = (qty, value, color) => {
+      const cards = [];
+      for (let i = 0; i < qty; i++) cards.push(new Card(value, color));
+      return cards;
+    };
+    colors.forEach((color) => {
+      deck.push.apply(deck, createCards(1, 0 /* ZERO */, color));
+      for (let n = 1 /* ONE */; n <= 9 /* NINE */; n++) {
+        deck.push.apply(deck, createCards(2, n, color));
+      }
+      deck.push.apply(deck, createCards(2, 10 /* DRAW_TWO */, color));
+      deck.push.apply(deck, createCards(2, 12 /* SKIP */, color));
+      deck.push.apply(deck, createCards(2, 11 /* REVERSE */, color));
+    });
+    deck.push.apply(deck, createCards(4, 13 /* WILD */));
+    deck.push.apply(deck, createCards(4, 14 /* WILD_DRAW_FOUR */));
+    return deck;
+  }
+  var Deck = class {
+    constructor() {
+      this.shuffle = (0, import_shuffle.shuffle)({ deck: createUnoDeck() });
+    }
+    get cards() {
+      return this.shuffle.cards;
+    }
+    get length() {
+      return this.shuffle.length;
+    }
+    /**
+     * Takes `num` cards (1 by default) from the top of the pile, or as many
+     * as are left when there are fewer.
+     */
+    draw(num) {
+      num = Math.min(num === void 0 ? 1 : num, this.length);
+      if (num <= 0) return [];
+      const drawn = this.shuffle.draw(num);
+      return Array.isArray(drawn) ? drawn : [drawn];
+    }
+    /**
+     * Puts the given cards into the pile and shuffles it.
+     */
+    add(cards) {
+      this.shuffle.putOnBottomOfDeck(cards);
+      this.shuffle.shuffle();
+    }
+  };
+
+  // ../src/src/events/cancelable-emitter.ts
+  var import_events = __toESM(require_events());
+  function createProxyListener(originalListener, context) {
+    return function(event) {
+      const returnValue = originalListener.call(context, event);
+      const shouldContinue = returnValue !== false;
+      if (!shouldContinue) event.preventDefault();
+      return !event.canceled;
+    };
+  }
+  var CancelableEventEmitter = class extends import_events.EventEmitter {
+    on(eventName, listener) {
+      return super.on(eventName, createProxyListener(listener, this));
+    }
+    emit(type, data) {
+      throw new Error("Event dispatching must be done via #dispatchEvent");
+    }
+    /**
+     * @param {Event} event
+     */
+    dispatchEvent(event) {
+      return this.listeners(event.type).every(
+        (handler) => handler(event)
+      );
+    }
+  };
+
+  // ../src/src/game-directions.ts
+  var GameDirection = /* @__PURE__ */ ((GameDirection2) => {
+    GameDirection2[GameDirection2["CLOCKWISE"] = 1] = "CLOCKWISE";
+    GameDirection2[GameDirection2["COUNTER_CLOCKWISE"] = 2] = "COUNTER_CLOCKWISE";
+    return GameDirection2;
+  })(GameDirection || {});
+
+  // ../src/src/player.ts
+  var Player = class {
+    constructor(name) {
+      this.hand = [];
+      name = !!name ? name.trim() : name;
+      if (!name) throw new Error("Player must have a name");
+      this.name = name;
+    }
+    getCardByValue(value) {
+      if (!value) return void 0;
+      return this.hand.find((c) => c.value === value);
+    }
+    hasCard(card) {
+      return this.findCardIndex(card) !== -1;
+    }
+    /**
+     * Removes the given card from the hand: the same instance if the hand holds it,
+     * else a card with the same value and color (any wild card of the same value).
+     *
+     * @returns the removed card.
+     */
+    removeCard(card) {
+      const i = this.findCardIndex(card);
+      if (i === -1) return void 0;
+      return this.hand.splice(i, 1)[0];
+    }
+    findCardIndex(card) {
+      if (!card) return -1;
+      const same = this.hand.indexOf(card);
+      if (same !== -1) return same;
+      return this.hand.findIndex(
+        (c) => c.value === card.value && (c.color === card.color || c.isWildCard() && c.color === void 0)
+      );
+    }
+    valueOf() {
+      return this.name;
+    }
+    toString() {
+      return this.name;
+    }
+  };
+
+  // ../src/src/game.ts
+  var CARDS_PER_PLAYER = 7;
+  var Game = class extends CancelableEventEmitter {
+    constructor(playerNames, houseRules = []) {
+      super();
+      this._players = [];
+      this._discardPile = [];
+      // control vars
+      /**
+       * The player have draw in his turn?
+       */
+      this.drawn = false;
+      /**
+       * Who yelled uno?
+       *
+       * key: player name
+       * value: true/false
+       */
+      this.yellers = {};
+      /**
+       * Draw cards that stack (see the CumulativeDrawTwo and CumulativeDrawFour house rules).
+       */
+      this.stackable = [];
+      /**
+       * Cards the current player must draw unless they stack another card of `stackValue`.
+       */
+      this._cardsToDraw = 0;
+      /** See the JumpIn house rule. */
+      this.jumpInAllowed = false;
+      this._players = this.fixPlayers(playerNames);
+      houseRules.forEach((rule) => rule.setup(this));
+      this.newGame();
+    }
+    newGame() {
+      this.drawPile = new Deck();
+      this.direction = 1 /* CLOCKWISE */;
+      this._discardPile = [];
+      this.yellers = {};
+      this.drawn = false;
+      this._cardsToDraw = 0;
+      this.stackValue = void 0;
+      this._winner = void 0;
+      this._players.forEach(
+        (p) => p.hand = this.drawPile.draw(CARDS_PER_PLAYER)
+      );
+      let first;
+      do {
+        first = this.drawPile.draw()[0];
+        this._discardPile.push(first);
+      } while (first.isSpecialCard());
+      this._currentPlayer = this._players[getRandomInt(0, this._players.length - 1)];
+    }
+    getPlayer(name) {
+      const player = this._players[this.getPlayerIndex(name)];
+      if (!player) return void 0;
+      return player;
+    }
+    get currentPlayer() {
+      return this._currentPlayer;
+    }
+    set currentPlayer(player) {
+      player = this.getPlayer(player.name);
+      if (!player) throw new Error("The given player does not exist");
+      this._currentPlayer = player;
+    }
+    get nextPlayer() {
+      return this.getNextPlayer();
+    }
+    get discardedCard() {
+      return this._discardPile[this._discardPile.length - 1];
+    }
+    set discardedCard(card) {
+      if (!card) return;
+      if (card.color === void 0 || card.color === null)
+        throw new Error("Discarded cards cannot have theirs colors as null");
+      this._discardPile.push(card);
+    }
+    /**
+     * Cards in the discard pile, the top card last.
+     */
+    get discardPile() {
+      return this._discardPile.slice();
+    }
+    /**
+     * Cards the current player must draw because of stacked draw cards
+     * (only with a cumulative house rule; 0 otherwise).
+     */
+    get cardsToDraw() {
+      return this._cardsToDraw;
+    }
+    /**
+     * Whether the current player has already drawn in this turn.
+     */
+    get hasDrawn() {
+      return this.drawn;
+    }
+    /**
+     * Whether the given player has yelled UNO! and still holds the card(s) it was yelled for.
+     */
+    hasYelledUno(player) {
+      const name = typeof player === "string" ? player : player.name;
+      return !!this.yellers[name];
+    }
+    /**
+     * The player who emptied their hand, once the game is over.
+     */
+    get winner() {
+      return this._winner;
+    }
+    get isOver() {
+      return this._winner !== void 0;
+    }
+    /**
+     * Lets a player play a card identical to the top of the discard pile out of turn.
+     *
+     * @internal used by the JumpIn house rule.
+     */
+    enableJumpIn() {
+      this.jumpInAllowed = true;
+    }
+    /**
+     * `player` plays `card` out of turn because it is identical (same value and color) to the
+     * top of the discard pile. Play continues from `player`, skipping everyone in between.
+     * Only with the JumpIn house rule; wild cards cannot jump in.
+     *
+     * @fires `beforecardplay`
+     * @fires `cardplay`
+     * @fires `nextplayer`
+     * @fires `end`
+     */
+    jumpIn(player, card) {
+      this.assertNotOver();
+      if (!this.jumpInAllowed) throw new Error("Jumping in is not allowed in this game");
+      player = this.getPlayer(player.name);
+      if (!player) throw new Error("The given player does not exist");
+      const top = this.discardedCard;
+      if (!card || card.isWildCard() || card.value !== top.value || card.color !== top.color)
+        throw new Error(`Only a card identical to ${top} can jump in`);
+      if (!player.hasCard(card)) throw new Error(`${player} does not have card ${card} at hand`);
+      this._currentPlayer = player;
+      this.drawn = false;
+      this.play(card);
+    }
+    /**
+     * Lets cards of `value` (DRAW TWO or WILD DRAW FOUR) stack on each other.
+     *
+     * @internal used by the cumulative house rules.
+     */
+    enableStacking(value) {
+      if (!this.stackable.includes(value)) this.stackable.push(value);
+    }
+    get players() {
+      return this._players;
+    }
+    get deck() {
+      return this.drawPile;
+    }
+    get playingDirection() {
+      return this.direction;
+    }
+    set playingDirection(dir) {
+      if (dir !== 1 /* CLOCKWISE */ && dir != 2 /* COUNTER_CLOCKWISE */)
+        throw new Error("Invalid direction");
+      if (dir !== this.direction) this.reverseGame();
+    }
+    /**
+     * @fires `beforedraw`
+     * @fires `draw`
+     */
+    draw(player, qty, { silent } = { silent: false }) {
+      this.assertNotOver();
+      player = player || this._currentPlayer;
+      const isCurrent = player.name === this._currentPlayer.name;
+      const paysStack = isCurrent && this._cardsToDraw > 0;
+      if (isCurrent && this.drawn && !paysStack)
+        throw new Error(`${player} has already drawn in this turn`);
+      qty = paysStack ? this._cardsToDraw : qty || 1;
+      if (!silent && !this.dispatchEvent(new BeforeDrawEvent(player, qty)))
+        return;
+      const drawnCards = this.privateDraw(player, qty);
+      if (paysStack) {
+        this._cardsToDraw = 0;
+        this.stackValue = void 0;
+      }
+      if (isCurrent) this.drawn = true;
+      if (!silent && !this.dispatchEvent(new DrawEvent(player, drawnCards)))
+        return;
+      if (paysStack) this.goToNextPlayer();
+    }
+    /**
+     * @fires `beforepass`
+     * @fires `nextplayer`
+     */
+    pass() {
+      this.assertNotOver();
+      if (this._cardsToDraw > 0)
+        throw new Error(
+          `${this._currentPlayer} must draw ${this._cardsToDraw} cards before passing`
+        );
+      if (!this.drawn)
+        throw new Error(
+          `${this._currentPlayer} must draw at least one card before passing`
+        );
+      if (!this.dispatchEvent(new BeforePassEvent(this._currentPlayer))) return;
+      this.goToNextPlayer();
+    }
+    /**
+     * @fires `beforecardplay`
+     * @fires `cardplay`
+     * @fires `nextplayer`
+     * @fires `end`
+     */
+    play(card, { silent } = { silent: false }) {
+      this.assertNotOver();
+      const currentPlayer = this._currentPlayer;
+      if (!card) return;
+      if (!currentPlayer.hasCard(card))
+        throw new Error(`${currentPlayer} does not have card ${card} at hand`);
+      if (!silent && !this.dispatchEvent(new BeforeCardPlayEvent(card, this._currentPlayer)))
+        return;
+      if (card.color == void 0)
+        throw new Error("Card must have its color set before playing");
+      if (this._cardsToDraw > 0 && !card.is(this.stackValue))
+        throw new Error(
+          `${currentPlayer} must draw ${this._cardsToDraw} cards or stack a ${Value[this.stackValue]}`
+        );
+      if (!card.matches(this.discardedCard))
+        throw new Error(
+          `${this.discardedCard}, from discard pile, does not match ${card}`
+        );
+      const played = currentPlayer.removeCard(card);
+      this._discardPile.push(played);
+      if (!silent && !this.dispatchEvent(new CardPlayEvent(card, this._currentPlayer)))
+        return;
+      if (currentPlayer.hand.length == 0) {
+        const score = this.calculateScore();
+        this._winner = currentPlayer;
+        this.dispatchEvent(new GameEndEvent(this._currentPlayer, score));
+        return;
+      }
+      switch (played.value) {
+        case 14 /* WILD_DRAW_FOUR */:
+        case 10 /* DRAW_TWO */: {
+          const amount = played.value === 10 /* DRAW_TWO */ ? 2 : 4;
+          if (this.stackable.includes(played.value)) {
+            this._cardsToDraw += amount;
+            this.stackValue = played.value;
+            break;
+          }
+          this.privateDraw(this.getNextPlayer(), amount);
+          this.goToNextPlayer(true);
+          break;
+        }
+        case 12 /* SKIP */:
+          this.goToNextPlayer(true);
+          break;
+        case 11 /* REVERSE */:
+          this.reverseGame();
+          if (this._players.length == 2)
+            this.goToNextPlayer(true);
+          break;
+      }
+      this.goToNextPlayer();
+    }
+    /**
+     * Yell UNO!
+     *
+     * @param yellingPlayer
+     * Who is yelling UNO!
+     * If no player is given, {@link Game.currentPlayer} is used for this value.
+     *
+     * @returns
+     * The players that need to draw because they did not yell Uno while having 1 card.
+     */
+    uno(yellingPlayer) {
+      this.assertNotOver();
+      yellingPlayer = yellingPlayer || this._currentPlayer;
+      let drawingPlayers;
+      if (yellingPlayer.hand.length <= 2 && !this.yellers[yellingPlayer.name]) {
+        this.yellers[yellingPlayer.name] = true;
+        return [];
+      } else {
+        drawingPlayers = this._players.filter(
+          (p) => p.hand.length == 1 && !this.yellers[p.name]
+        );
+        if (drawingPlayers.length == 0) {
+          drawingPlayers = [yellingPlayer];
+        }
+      }
+      drawingPlayers.forEach((p) => this.privateDraw(p, 2));
+      return drawingPlayers;
+    }
+    /**
+     * `accuser` says `accused` has one card and did not yell UNO!
+     *
+     * If that is true, `accused` draws 2 cards; otherwise the accusation is false
+     * and `accuser` draws 2 cards.
+     *
+     * @returns the player who drew.
+     */
+    catchUno(accuser, accused) {
+      this.assertNotOver();
+      accuser = this.getPlayer(accuser.name);
+      accused = this.getPlayer(accused.name);
+      if (!accuser || !accused) throw new Error("The given player does not exist");
+      if (accuser === accused) throw new Error("A player cannot catch themselves");
+      const caught = accused.hand.length === 1 && !this.yellers[accused.name];
+      const drawing = caught ? accused : accuser;
+      this.privateDraw(drawing, 2);
+      return drawing;
+    }
+    fixPlayers(playerNames) {
+      if (!playerNames || !playerNames.length || playerNames.length < 2 || playerNames.length > 10)
+        throw new Error("There must be 2 to 10 players in the game");
+      else if (findDuplicates(playerNames).length)
+        throw new Error("Player names must be different");
+      return playerNames.map((player) => {
+        return new Player(player);
+      });
+    }
+    getNextPlayer() {
+      let idx = this.getPlayerIndex(this._currentPlayer);
+      if (++idx == this._players.length) idx = 0;
+      return this._players[idx];
+    }
+    getPlayerIndex(playerName) {
+      if (typeof playerName !== "string") playerName = playerName.name;
+      return this._players.map((p) => p.name).indexOf(playerName);
+    }
+    /**
+     * Set current player to the next in the line,
+     * with no validations, reseting all per-turn controllers
+     * (`draw`, ...)
+     *
+     * @fires `nextplayer`
+     */
+    goToNextPlayer(silent) {
+      this.drawn = false;
+      this._currentPlayer = this.getNextPlayer();
+      if (!silent) this.dispatchEvent(new NextPlayerEvent(this._currentPlayer));
+    }
+    reverseGame() {
+      this._players.reverse();
+      this.direction = this.direction == 1 /* CLOCKWISE */ ? 2 /* COUNTER_CLOCKWISE */ : 1 /* CLOCKWISE */;
+    }
+    /**
+     * Add the given amount of cards to the given player's hand
+     * from the draw pile.
+     *
+     * @param player the player to deliver the cards
+     * @param amount the amount that must be drawn
+     * @returns the drawn cards
+     */
+    privateDraw(player, amount) {
+      if (!player) throw new Error("Player is mandatory");
+      if (this.drawPile.length < amount) this.reshuffleDiscardPile();
+      const cards = this.drawPile.draw(Math.min(amount, this.drawPile.length));
+      player.hand = player.hand.concat(cards);
+      this.yellers[player.name] = false;
+      return cards;
+    }
+    /**
+     * Moves every card of the discard pile but the top one back into the
+     * draw pile, shuffled. Wild cards lose the color they were played as.
+     */
+    reshuffleDiscardPile() {
+      const top = this._discardPile.pop();
+      const cards = this._discardPile;
+      cards.forEach((c) => {
+        if (c.isWildCard()) c.color = void 0;
+      });
+      this.drawPile.add(cards);
+      this._discardPile = top ? [top] : [];
+    }
+    assertNotOver() {
+      if (this.isOver) throw new Error(`The game is over: ${this._winner} won`);
+    }
+    calculateScore() {
+      return this._players.map((player) => player.hand).reduce((amount, cards) => {
+        amount += cards.reduce((s, c) => s += c.score, 0);
+        return amount;
+      }, 0);
+    }
+  };
+  function getRandomInt(min, max) {
+    return Math.floor(ccRand() * (max - min + 1)) + min;
+  }
+  function findDuplicates(array) {
+    const uniq = array.map((name, idx) => {
+      return { count: 1, name };
+    }).reduce((a, b) => {
+      a[b.name] = (a[b.name] || 0) + b.count;
+      return a;
+    }, {});
+    const duplicates = Object.keys(uniq).filter((a) => uniq[a] > 1);
+    return duplicates;
+  }
+
+  // ../src/src/house-rules/cumulative-draw-two.ts
+  var cumulative_draw_two_default = {
+    setup(game) {
+      game.enableStacking(10 /* DRAW_TWO */);
+    }
+  };
+
+  // ../src/src/house-rules/cumulative-draw-four.ts
+  var cumulative_draw_four_default = {
+    setup(game) {
+      game.enableStacking(14 /* WILD_DRAW_FOUR */);
+    }
+  };
+
+  // ../src/src/house-rules/jump-in.ts
+  var jump_in_default = {
+    setup(game) {
+      game.enableJumpIn();
+    }
+  };
+  return __toCommonJS(uno_engine_exports);
+})();
+
+// ENGINE_END
 // CARDS_START (copied from src/cards.js by scripts/build-app.mjs; edit that file, not this)
 /* ---------------- Color Clash: a card game played in a Mini App, started with /clash in a group ----------------
    The group gets a post with a Play link (t.me/<bot>/clash?startapp=g<id>). That link opens the game straight from
    the group, no bot chat needed. It needs the "clash" Mini App made once in BotFather (/newapp).
-   Rules: match the top card's colour or symbol. Skip, Reverse, +2, Wild (pick a colour), Wild +4. Call "Last card!"
+   Rules (from the uno-engine library, see below): match the top card's colour or symbol. Skip, Reverse, +2, Wild (pick a colour), Wild +4. Call "Last card!"
    when you're down to one, or anyone can catch you and you draw 2. First to empty their hand wins.
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
@@ -2784,22 +4292,25 @@ const CC_APP = 'clash';                       // the Mini App's short name in Bo
 const CC_COLORS = ['r', 'y', 'g', 'b'];       // red, yellow, green, blue
 const CC_TURN_MS = 45 * 1000;                 // a turn left this long is played for you (draw, then pass)
 const CC_IDLE_KICK = 3;                       // missing this many turns in a row takes you out of the game
-const CC_MAX = 10, CC_HAND = 7;
+const CC_MAX = 10;                            // the engine allows 2 to 10 players
 const CC_LOBBY_MS = 60 * 60 * 1000;           // a game nobody starts closes after an hour
 const CC_NAMES = { r: 'red', y: 'yellow', g: 'green', b: 'blue' };
 
-function ccDeck() {
-  const d = [];
-  for (const c of CC_COLORS) {
-    d.push(c + '0');
-    for (let i = 1; i <= 9; i++) d.push(c + i, c + i);
-    for (const a of ['S', 'R', 'D']) d.push(c + a, c + a); // Skip, Reverse, +2 (D for draw)
-  }
-  for (let i = 0; i < 4; i++) d.push('W', 'W4');
-  return gwPick(d, d.length);
+// The rules come from the uno-engine library (github.com/danguilherme/uno, MIT licence), pasted in above as
+// CC_ENGINE by scripts/build-app.mjs from src/engine.js. Its shuffle is Fisher-Yates; the random numbers it uses
+// come from ccRand (crypto) instead of Math.random. The engine keeps the game in objects, so each request loads
+// the saved JSON into a fresh engine game (ccGame), applies one move, and saves it back (ccSave).
+function ccRand() { return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296; }
+const CC_C2E = { r: 1, b: 2, g: 3, y: 4 }, CC_E2C = { 1: 'r', 2: 'b', 3: 'g', 4: 'y' };
+const CC_V2E = { D: 10, R: 11, S: 12, W: 13, W4: 14 }, CC_E2V = { 10: 'D', 11: 'R', 12: 'S', 13: 'W', 14: 'W4' };
+// card codes the app uses: r5, bS (skip), gR (reverse), yD (+2), W, W4
+function ccCode(card) { return card.value >= 13 ? CC_E2V[card.value] : CC_E2C[card.color] + (card.value <= 9 ? card.value : CC_E2V[card.value]); }
+function ccCard(code, color) {
+  if (code[0] === 'W') { const c = new CC_ENGINE.Card(CC_V2E[code]); if (color) c.color = CC_C2E[color]; return c; }
+  const v = code.slice(1);
+  return new CC_ENGINE.Card(/^\d$/.test(v) ? Number(v) : CC_V2E[v], CC_C2E[code[0]]);
 }
 const ccVal = (c) => (c[0] === 'W' ? c : c.slice(1));
-const ccCan = (s, c) => c[0] === 'W' || c[0] === s.color || ccVal(c) === ccVal(s.top);
 function ccLabel(c) {
   if (c === 'W') return 'Wild';
   if (c === 'W4') return 'Wild +4';
@@ -2807,73 +4318,102 @@ function ccLabel(c) {
   return CC_NAMES[c[0]] + ' ' + v;
 }
 function ccName(u) { return ([u.first_name, u.last_name].filter(Boolean).join(' ') || (u.username ? '@' + u.username : 'Player')).slice(0, 32); }
+// Every move is logged as an event with a running number, so the app can replay each one in order (animations
+// and the play-by-play feed), even if several happened between two of its checks.
+function ccLog(s, text, ev) { s.seq = (s.seq || 0) + 1; s.log.push({ n: s.seq, text, ...(ev || {}) }); if (s.log.length > 30) s.log.shift(); }
+const ccWho = (s, id) => (s.players.find((p) => String(p.id) === String(id)) || { name: 'Someone' }).name;
 
-function ccDraw(s, p, n) {
-  for (let i = 0; i < n; i++) {
-    if (!s.deck.length) { // reshuffle the played cards (all but the top one) into a new deck
-      const top = s.pile.pop();
-      s.deck = gwPick(s.pile, s.pile.length);
-      s.pile = [top];
-      if (!s.deck.length) return;
-    }
-    p.hand.push(s.deck.pop());
-  }
+// saved JSON -> engine game. Player names inside the engine are Telegram ids (they must be unique).
+function ccGame(s) {
+  const E = CC_ENGINE;
+  const g = new E.Game(s.players.map((p) => String(p.id)));
+  g._players = s.players.map((p) => { const x = new E.Player(String(p.id)); x.hand = p.hand.map((c) => ccCard(c)); return x; });
+  g.drawPile.shuffle.cards = s.deck.map((c) => ccCard(c));
+  g.drawPile.shuffle.length = s.deck.length;
+  g._discardPile = s.pile.map((c) => { const [code, col] = c.split(':'); return ccCard(code, col); });
+  g.direction = s.dir === -1 ? E.GameDirection.COUNTER_CLOCKWISE : E.GameDirection.CLOCKWISE;
+  g._currentPlayer = g._players.find((x) => x.name === String(s.cur)) || g._players[0];
+  g.drawn = !!s.drawn;
+  g.yellers = { ...(s.yellers || {}) };
+  return g;
 }
-function ccNext(s, steps = 1) {
-  const n = s.players.length;
-  s.turn = (((s.turn + s.dir * steps) % n) + n) % n;
-  s.drew = null;
-  s.turnAt = Date.now();
+// engine game -> saved JSON (players keep the engine's seating order, which flips on Reverse)
+function ccSave(s, g, newTurn) {
+  const byId = Object.fromEntries(s.players.map((p) => [String(p.id), p]));
+  s.players = g.players.map((x) => Object.assign(byId[x.name], { hand: x.hand.map(ccCode) }));
+  s.deck = g.deck.cards.map(ccCode);
+  s.pile = g.discardPile.map((c) => ccCode(c) + (c.isWildCard() ? ':' + CC_E2C[c.color] : ''));
+  const top = g.discardedCard;
+  s.top = ccCode(top); s.color = CC_E2C[top.color];
+  s.dir = g.playingDirection === CC_ENGINE.GameDirection.COUNTER_CLOCKWISE ? -1 : 1;
+  s.yellers = Object.fromEntries(Object.entries(g.yellers).filter(([, v]) => v));
+  s.drawn = g.hasDrawn;
+  const cur = Number(g.currentPlayer.name);
+  if (newTurn || cur !== s.cur) { s.cur = cur; s.turnAt = Date.now(); }
+  if (g.winner) ccFinish(s, byId[g.winner.name]);
 }
-function ccLog(s, text) { s.log.push(text); if (s.log.length > 8) s.log.shift(); }
 
 function ccStart(s) {
-  s.deck = ccDeck(); s.pile = []; s.dir = 1; s.drew = null; s.uncalled = null; s.log = []; s.winner = null;
-  for (const p of s.players) { p.hand = []; p.idle = 0; ccDraw(s, p, CC_HAND); }
-  let top = s.deck.pop();
-  while (!/^[rygb]\d$/.test(top)) { s.deck.unshift(top); top = s.deck.pop(); } // start on a number card
-  s.pile.push(top); s.top = top; s.color = top[0];
-  s.turn = gwPick(s.players.map((_, i) => i), 1)[0];
-  s.turnAt = Date.now(); s.status = 'play'; s.startedAt = Date.now();
-  ccLog(s, `Game on! ${s.players[s.turn].name} goes first.`);
+  const g = new CC_ENGINE.Game(s.players.map((p) => String(p.id)));
+  s.log = []; s.winner = null; s.cur = null; s.status = 'play'; s.startedAt = Date.now();
+  for (const p of s.players) p.idle = 0;
+  ccSave(s, g, true);
+  ccLog(s, `Game on! ${ccWho(s, s.cur)} goes first.`, { t: 'start', who: s.cur });
 }
-
 function ccFinish(s, p) {
   s.status = 'done'; s.winner = { id: p.id, name: p.name }; s.endedAt = Date.now();
-  ccLog(s, `🏆 ${p.name} won!`);
+  ccLog(s, `🏆 ${p.name} won!`, { t: 'win', who: p.id });
 }
 
-// Take someone out (left, or missed too many turns). Their cards go back under the deck.
+// Take someone out of a running game (left, or missed too many turns). Their cards go under the deck.
+function ccDrop(s, id, why) {
+  const g = ccGame(s), x = g.getPlayer(String(id));
+  if (!x) return;
+  const wasTurn = g.currentPlayer === x;
+  if (wasTurn) g.goToNextPlayer(true);
+  g._players.splice(g._players.indexOf(x), 1);
+  g.drawPile.shuffle.putOnBottomOfDeck(x.hand);
+  delete g.yellers[x.name];
+  const name = ccWho(s, id);
+  ccSave(s, g, wasTurn);
+  ccLog(s, `${name} ${why}.`, { t: 'out', who: Number(id) });
+  if (s.players.length < 2) { if (s.players.length) ccFinish(s, s.players[0]); else s.status = 'done'; }
+}
 function ccRemove(s, idx, why) {
   const p = s.players[idx];
-  if (s.status === 'play') s.deck.unshift(...p.hand);
+  if (s.status === 'play') return ccDrop(s, p.id, why);
   s.players.splice(idx, 1);
-  if (s.uncalled === p.id) s.uncalled = null;
-  if (s.status === 'lobby') {
-    if (s.host === p.id && s.players.length) s.host = s.players[0].id;
-    return;
-  }
-  if (s.status !== 'play') return;
-  ccLog(s, `${p.name} ${why}.`);
-  if (s.players.length < 2) { if (s.players.length) ccFinish(s, s.players[0]); else s.status = 'done'; return; }
-  if (idx < s.turn) s.turn--;
-  else if (idx === s.turn) { s.turn = s.dir === 1 ? idx % s.players.length : (idx - 1 + s.players.length) % s.players.length; s.drew = null; s.turnAt = Date.now(); }
-  if (s.turn >= s.players.length) s.turn = 0;
+  if (s.status === 'lobby' && s.host === p.id && s.players.length) s.host = s.players[0].id;
 }
 
-// A turn that ran out: draw a card for them (unless they already drew) and move on.
+// A turn that ran out: draw a card for them (unless they already drew) and pass.
 function ccTimeouts(s) {
+  if (s.status === 'play' && s.cur == null) { s.status = 'cancelled'; return true; } // a game saved by the old version
   let changed = false, guard = 0;
   while (s.status === 'play' && Date.now() - s.turnAt > CC_TURN_MS && guard++ < 20) {
-    const p = s.players[s.turn];
-    if (s.drew == null) ccDraw(s, p, 1);
+    const at = s.turnAt, p = s.players.find((x) => x.id === s.cur);
     p.idle = (p.idle || 0) + 1;
     changed = true;
-    if (p.idle >= CC_IDLE_KICK) { ccRemove(s, s.turn, `missed ${CC_IDLE_KICK} turns and is out`); continue; }
-    ccLog(s, `${p.name} ran out of time and drew a card.`);
-    const at = s.turnAt; ccNext(s); s.turnAt = Math.min(Date.now(), at + CC_TURN_MS); // catch up fairly if several ran out
+    if (p.idle >= CC_IDLE_KICK) { ccDrop(s, p.id, `missed ${CC_IDLE_KICK} turns and is out`); continue; }
+    const g = ccGame(s);
+    if (!g.hasDrawn) g.draw();
+    if (g.cardsToDraw === 0) g.pass();
+    ccSave(s, g, true);
+    s.turnAt = Math.min(Date.now(), at + CC_TURN_MS); // catch up fairly if several ran out
+    ccLog(s, `${p.name} ran out of time and drew a card.`, { t: 'timeout', who: p.id, k: 1 });
   }
   return changed;
+}
+
+// engine errors -> plain words
+function ccErr(e) {
+  const m = String((e && e.message) || e);
+  if (/does not match/.test(m)) return "That card doesn't match.";
+  if (/already drawn/.test(m)) return 'You already drew this turn. Play a card or pass.';
+  if (/must draw at least one/.test(m)) return 'Draw a card first.';
+  if (/does not have card/.test(m)) return "You don't have that card.";
+  if (/must draw \d+ cards/.test(m)) return m.replace(/^\S+ /, 'You ');
+  return 'That move is not allowed.';
 }
 
 // One player's move. Returns an error string, or '' when done.
@@ -2901,68 +4441,82 @@ function ccMove(s, me, op, b) {
   }
   if (s.status !== 'play') return 'The game is not running.';
   if (!p) return "You're watching this game, not playing.";
-  if (op === 'catch') {
-    const v = s.players.find((x) => x.id === s.uncalled);
-    if (!v || v.id === me.id) return 'Too late, nobody to catch.';
-    ccDraw(s, v, 2); s.uncalled = null;
-    ccLog(s, `${p.name} caught ${v.name} not calling last card: +2 cards for ${v.name}!`);
-    return '';
-  }
-  if (idx !== s.turn) return "It's not your turn.";
-  p.idle = 0;
-  if (s.uncalled && s.uncalled !== me.id) s.uncalled = null; // the window to catch someone closes when the next player moves
-  if (op === 'draw') {
-    if (s.drew != null) return 'You already drew. Play that card or pass.';
-    ccDraw(s, p, 1);
-    const c = p.hand[p.hand.length - 1];
-    if (c && ccCan(s, c)) { s.drew = c; ccLog(s, `${p.name} drew a card.`); }
-    else { ccLog(s, `${p.name} drew a card and passed.`); ccNext(s); }
-    return '';
-  }
-  if (op === 'pass') {
-    if (s.drew == null) return 'Draw a card first.';
-    ccLog(s, `${p.name} passed.`); ccNext(s);
-    return '';
-  }
-  if (op === 'play') {
-    const card = String(b.card || '');
-    const at = p.hand.indexOf(card);
-    if (at < 0) return "You don't have that card.";
-    if (s.drew != null && card !== s.drew) return 'After drawing you can only play the card you drew.';
-    if (!ccCan(s, card)) return "That card doesn't match.";
-    if (card[0] === 'W' && !CC_COLORS.includes(b.color)) return 'Pick a colour.';
-    p.hand.splice(at, 1);
-    s.pile.push(card); s.top = card; s.color = card[0] === 'W' ? b.color : card[0];
-    if (s.pile.length > 60) s.pile.splice(0, s.pile.length - 60);
-    ccLog(s, `${p.name} played ${ccLabel(card)}${card[0] === 'W' ? ' → ' + CC_NAMES[s.color] : ''}.`);
-    if (!p.hand.length) { ccFinish(s, p); return ''; }
-    if (p.hand.length === 1) {
-      if (b.call) ccLog(s, `${p.name}: LAST CARD! 🔥`);
-      else s.uncalled = p.id;
+  const g = ccGame(s), mine = g.getPlayer(String(me.id));
+  try {
+    if (op === 'uno') { // call LAST CARD (allowed with 1 or 2 cards, any time)
+      if (mine.hand.length > 2) return 'You can only call LAST CARD with 1 or 2 cards left.';
+      if (g.hasYelledUno(mine)) return '';
+      g.uno(mine); ccSave(s, g);
+      ccLog(s, `${p.name}: LAST CARD! 🔥`, { t: 'uno', who: p.id });
+      return '';
     }
-    const v = ccVal(card), n = s.players.length;
-    if (v === 'S') { ccLog(s, `${s.players[(((s.turn + s.dir) % n) + n) % n].name} is skipped.`); ccNext(s, 2); }
-    else if (v === 'R') { if (n === 2) ccNext(s, 2); else { s.dir = -s.dir; ccNext(s); } }
-    else if (v === 'D' || v === 'W4') {
-      const victim = s.players[(((s.turn + s.dir) % n) + n) % n], k = v === 'D' ? 2 : 4;
-      ccDraw(s, victim, k); ccLog(s, `${victim.name} draws ${k} and is skipped.`);
-      ccNext(s, 2);
-    } else ccNext(s);
-    return '';
-  }
+    if (op === 'catch') {
+      const target = g.players.find((x) => x.name === String(b.target)) || g.players.find((x) => x !== mine && x.hand.length === 1 && !g.hasYelledUno(x));
+      if (!target || target === mine || target.hand.length !== 1 || g.hasYelledUno(target)) return 'Too late, nobody to catch.';
+      const drew = g.catchUno(mine, target);
+      ccSave(s, g);
+      const ok = drew === target;
+      ccLog(s, ok ? `${p.name} caught ${ccWho(s, target.name)} not calling last card: +2 cards!` : `${p.name} called a catch that wasn't there: +2 cards for ${p.name}.`, { t: 'catch', by: p.id, who: Number(drew.name), ok, k: 2 });
+      return '';
+    }
+    if (g.currentPlayer !== mine) return "It's not your turn.";
+    p.idle = 0;
+    if (op === 'draw') {
+      g.draw();
+      const top = g.discardedCard;
+      if (!mine.hand.some((c) => c.matches(top))) { g.pass(); ccSave(s, g, true); ccLog(s, `${p.name} drew a card and passed.`, { t: 'draw', who: p.id, k: 1, passed: true }); }
+      else { ccSave(s, g); ccLog(s, `${p.name} drew a card.`, { t: 'draw', who: p.id, k: 1 }); }
+      return '';
+    }
+    if (op === 'pass') {
+      g.pass(); ccSave(s, g, true);
+      ccLog(s, `${p.name} passed.`, { t: 'pass', who: p.id });
+      return '';
+    }
+    if (op === 'play') {
+      const code = String(b.card || '');
+      if (!/^([rygb]([0-9]|[SRD])|W4?)$/.test(code)) return "You don't have that card.";
+      const want = ccCard(code);
+      const card = mine.hand.find((c) => c.value === want.value && (c.isWildCard() || c.color === want.color));
+      if (!card) return "You don't have that card.";
+      if (card.isWildCard()) {
+        if (!CC_COLORS.includes(b.color)) return 'Pick a colour.';
+        card.color = CC_C2E[b.color];
+      }
+      const called = !!b.call && mine.hand.length === 2 && !g.hasYelledUno(mine);
+      if (called) g.uno(mine);
+      const next = g.getNextPlayer(), n = g.players.length;
+      g.play(card);
+      ccSave(s, g, true);
+      ccLog(s, `${p.name} played ${ccLabel(code)}${card.isWildCard() ? ' → ' + CC_NAMES[s.color] : ''}.`, { t: 'play', by: p.id, card: code, color: s.color, left: mine.hand.length });
+      if (s.status !== 'play') return '';
+      if (called && mine.hand.length === 1) ccLog(s, `${p.name}: LAST CARD! 🔥`, { t: 'uno', who: p.id });
+      const v = ccVal(code);
+      const nid = Number(next.name);
+      if (v === 'S') ccLog(s, `${ccWho(s, nid)} is skipped.`, { t: 'skip', who: nid });
+      else if (v === 'R') ccLog(s, n === 2 ? `Reverse! ${ccWho(s, nid)} is skipped.` : 'The order is reversed.', { t: 'rev', who: n === 2 ? nid : null, dir: s.dir });
+      else if (v === 'D' || v === 'W4') ccLog(s, `${ccWho(s, nid)} draws ${v === 'D' ? 2 : 4} and is skipped.`, { t: 'hit', who: nid, k: v === 'D' ? 2 : 4 });
+      return '';
+    }
+  } catch (e) { return ccErr(e); }
   return 'Unknown move.';
 }
 
 // What one person sees: their own hand, everyone else's card count.
 function ccView(g, s, uid) {
-  const me = s.players.find((p) => p.id === uid);
+  const me = s.players.find((p) => p.id === uid), yell = s.yellers || {};
+  const playing = s.status === 'play';
   return {
     id: g.id, v: g.v, status: s.status, host: s.host, chat: g.chat_title || '',
-    players: s.players.map((p, i) => ({ id: p.id, name: p.name, n: (p.hand || []).length, turn: s.status === 'play' && i === s.turn })),
+    players: s.players.map((p) => ({ id: p.id, name: p.name, n: (p.hand || []).length, turn: playing && p.id === s.cur })),
     top: s.top || null, color: s.color || null, dir: s.dir || 1, deck: (s.deck || []).length,
-    hand: me ? me.hand : null, drew: me && s.status === 'play' && s.players[s.turn] && s.players[s.turn].id === uid ? s.drew : null,
-    uncalled: s.uncalled || null, log: s.log || [], winner: s.winner || null,
-    turnEndsAt: s.status === 'play' ? s.turnAt + CC_TURN_MS : null, now: Date.now(), me: uid, max: CC_MAX,
+    hand: me ? me.hand : null, drew: !!(me && playing && s.cur === uid && s.drawn),
+    yelled: !!(me && yell[String(uid)]),
+    uncalled: playing ? s.players.filter((p) => p.hand.length === 1 && !yell[String(p.id)]).map((p) => p.id) : [],
+    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null,
+    under: (s.pile || []).slice(-4, -1), // the cards just below the top, so the pile looks like a pile
+    pileN: (s.pile || []).length,
+    turnEndsAt: playing ? s.turnAt + CC_TURN_MS : null, now: Date.now(), me: uid, max: CC_MAX,
   };
 }
 
@@ -3039,7 +4593,7 @@ async function ccApi(req, env, ctx) {
 // CARDS_END
 
 // PLAY_HTML_START (generated from src/play.html by scripts/build-app.mjs)
-const PLAY_HTML = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no\">\n<title>Color Clash</title>\n<script src=\"https://telegram.org/js/telegram-web-app.js\"></script>\n<style>\n  :root {\n    --bg: #0e1013; --panel: #191b1f; --panel2: #24272c; --line: #2f333a; --text: #eff1f3; --muted: #8b929b; --accent: #53fc18;\n    --r: #ff4d4d; --y: #ffc933; --g: #53fc18; --b: #3aa0ff; --ease: cubic-bezier(.16, 1, .3, 1);\n  }\n  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }\n  html, body { margin: 0; background: var(--bg); color: var(--text); height: 100%; }\n  body { font: 15px/1.35 Inter, -apple-system, \"Segoe UI\", Roboto, system-ui, sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }\n  button { font: inherit; color: inherit; border: 0; cursor: pointer; }\n  #app { height: 100%; display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; }\n  .center { flex: 1; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--muted); }\n\n  /* header */\n  .head { display: flex; align-items: center; gap: 10px; padding: 12px 14px 8px; }\n  .logo { display: flex; gap: 2px; }\n  .logo i { width: 9px; height: 14px; border-radius: 2px; display: block; }\n  .head h1 { font-size: 18px; margin: 0; font-weight: 900; letter-spacing: -.01em; }\n  .head h1 span { color: var(--accent); }\n  .head .where { margin-left: auto; color: var(--muted); font-size: 12px; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n\n  /* buttons */\n  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 18px; border-radius: 4px; font-weight: 800; background: var(--panel2); transition: transform .15s var(--ease), opacity .2s; }\n  .btn:active { transform: scale(.97); }\n  .btn.primary { background: var(--accent); color: #0b0e0f; }\n  .btn.danger { color: #ff6b6b; }\n  .btn:disabled { opacity: .4; pointer-events: none; }\n  .btn.wide { width: 100%; }\n\n  /* lobby */\n  .lobby { flex: 1; overflow: auto; padding: 6px 14px 20px; display: grid; gap: 12px; align-content: start; }\n  .card-box { background: var(--panel); border-radius: 4px; padding: 14px; }\n  .card-box h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }\n  .plist { display: grid; gap: 6px; }\n  .pl { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 4px; background: var(--panel2); animation: fadeUp .4s var(--ease) backwards; }\n  .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 13px; color: #0b0e0f; flex: none; }\n  .pl .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }\n  .pl .tag { font-size: 11px; font-weight: 800; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }\n  .rules { color: var(--muted); font-size: 13.5px; margin: 0; padding-left: 18px; }\n  .rules li + li { margin-top: 4px; }\n\n  /* table */\n  .players { display: flex; gap: 8px; overflow-x: auto; padding: 4px 14px 8px; scrollbar-width: none; }\n  .players::-webkit-scrollbar { display: none; }\n  .chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 6px 10px 6px 6px; border-radius: 4px; background: var(--panel); border: 1px solid transparent; transition: border-color .3s, background .3s; position: relative; }\n  .chip.turn { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }\n  .chip .nm { font-weight: 700; font-size: 13px; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  .chip .ct { font: 800 12px ui-monospace, Menlo, monospace; color: var(--muted); }\n  .chip .ct b { color: var(--text); }\n  .chip.one .ct b { color: #ff6b6b; }\n  .chip .catch { position: absolute; inset: auto 4px -10px auto; background: #ff4d4d; color: #fff; font-size: 11px; font-weight: 900; padding: 3px 7px; border-radius: 4px; animation: pop .35s var(--ease); }\n  .timer { height: 3px; background: var(--panel2); margin: 0 14px; border-radius: 2px; overflow: hidden; }\n  .timer i { display: block; height: 100%; background: var(--accent); width: 100%; transition: width .3s linear, background .3s; }\n  .timer i.low { background: #ff4d4d; }\n  .status { text-align: center; font-weight: 900; font-size: 17px; padding: 10px 14px 0; min-height: 34px; }\n  .status.mine { color: var(--accent); animation: pulse 1.6s ease-in-out infinite; }\n  .table { flex: 1; min-height: 170px; display: flex; align-items: center; justify-content: center; gap: 26px; position: relative; }\n  .dir { position: absolute; inset: 0; margin: auto; width: 230px; height: 230px; border-radius: 50%; border: 2px dashed color-mix(in srgb, var(--cc, var(--accent)) 35%, transparent); animation: spin 14s linear infinite; pointer-events: none; transition: border-color .4s; }\n  .dir.rev { animation-direction: reverse; }\n  .pile { position: relative; }\n  .colordot { position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .12em; color: var(--cc); white-space: nowrap; }\n  .deckbtn { position: relative; background: none; padding: 0; }\n  .deckbtn .count { position: absolute; left: 50%; bottom: -26px; transform: translateX(-50%); font: 700 11px ui-monospace, monospace; color: var(--muted); white-space: nowrap; }\n  .deckbtn.can .cc-back { box-shadow: 0 0 0 3px var(--accent), 0 10px 24px rgba(0,0,0,.45); animation: nudge 1.4s ease-in-out infinite; }\n  .log { text-align: center; color: var(--muted); font-size: 13px; padding: 6px 16px; min-height: 26px; }\n  .log b { color: var(--text); }\n  .actions { display: flex; gap: 8px; padding: 6px 14px; justify-content: center; flex-wrap: wrap; }\n  .actions .btn { min-height: 40px; font-size: 14px; }\n  .btn.call { background: #ff4d4d; color: #fff; }\n  .btn.call.on { background: #fff; color: #ff4d4d; box-shadow: 0 0 0 2px #ff4d4d; }\n  .hand { display: flex; padding: 18px 14px calc(14px + env(safe-area-inset-bottom)); overflow-x: auto; scrollbar-width: none; min-height: 150px; align-items: flex-end; }\n  .hand::-webkit-scrollbar { display: none; }\n  .hand .cc { margin-left: var(--ov, -22px); flex: none; transition: transform .25s var(--ease), opacity .2s, filter .2s; }\n  .hand .cc:first-child { margin-left: auto; }\n  .hand .cc:last-child { margin-right: auto; }\n  .hand .cc.ok { transform: translateY(-14px); cursor: pointer; }\n  .hand .cc.no { filter: brightness(.55) saturate(.7); }\n  .hand.wait .cc { filter: none; transform: none; }\n  .hand .cc.new { animation: dealIn .5s var(--ease) backwards; }\n  .spect { text-align: center; color: var(--muted); padding: 14px 14px calc(18px + env(safe-area-inset-bottom)); font-size: 13.5px; }\n\n  /* cards: ToolBot's own look. A coloured card with a dark inner panel and a big symbol */\n  .cc { --c: var(--panel2); width: 74px; height: 108px; border-radius: 7px; background: var(--c); position: relative; box-shadow: 0 6px 16px rgba(0,0,0,.45); padding: 5px; flex: none; }\n  .cc .in { position: absolute; inset: 5px; border-radius: 4px; background: linear-gradient(160deg, rgba(0,0,0,.18), rgba(0,0,0,.55)); display: grid; place-items: center; overflow: hidden; }\n  .cc .in::before { content: \"\"; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 6px, transparent 6px 12px); }\n  .cc .sym { position: relative; font: 900 34px/1 Inter, system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.35); letter-spacing: -.03em; }\n  .cc .sym.small { font-size: 26px; }\n  .cc .u { text-decoration: underline; text-decoration-thickness: .08em; text-underline-offset: .08em; }\n  .cc .cr { position: absolute; font: 900 12px/1 Inter, system-ui, sans-serif; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.4); }\n  .cc .cr.a { top: 8px; left: 8px; }\n  .cc .cr.z { bottom: 8px; right: 8px; transform: rotate(180deg); }\n  .cc.r { --c: var(--r); } .cc.y { --c: var(--y); } .cc.g { --c: var(--g); } .cc.b { --c: var(--b); }\n  .cc.y .sym, .cc.y .cr, .cc.g .sym, .cc.g .cr { color: #0b0e0f; text-shadow: 0 1px 0 rgba(255,255,255,.25); }\n  .cc.w { --c: #15171a; }\n  .cc.w .in { background: conic-gradient(var(--r) 0 25%, var(--y) 0 50%, var(--g) 0 75%, var(--b) 0); }\n  .cc.w .in::before { background: radial-gradient(circle, rgba(15,17,20,.9) 0 34%, transparent 35%); }\n  .cc.big { width: 96px; height: 140px; border-radius: 9px; }\n  .cc.big .sym { font-size: 46px; }\n  .cc.big .sym.small { font-size: 34px; }\n  .cc.big .cr { font-size: 15px; }\n  .cc.fly { animation: flyIn .55s var(--ease); }\n  .cc-back { width: 96px; height: 140px; border-radius: 9px; background: #15171a; border: 3px solid #2a2e35; box-shadow: 0 10px 24px rgba(0,0,0,.45); display: grid; place-items: center; position: relative; overflow: hidden; }\n  .cc-back::before { content: \"\"; position: absolute; inset: 8px; border-radius: 5px; background: repeating-linear-gradient(45deg, rgba(83,252,24,.08) 0 8px, transparent 8px 16px); border: 1px solid rgba(83,252,24,.25); }\n  .cc-back b { position: relative; font: 900 15px Inter, sans-serif; color: var(--accent); transform: rotate(-20deg); letter-spacing: .04em; }\n\n  /* sheets and overlays */\n  .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; align-items: end; z-index: 10; animation: fade .2s ease-out; }\n  .sheet .box { background: var(--panel); border-radius: 12px 12px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); animation: up .35s var(--ease); }\n  .sheet h3 { margin: 0 0 14px; text-align: center; }\n  .colors { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }\n  .colors button { height: 64px; border-radius: 6px; font-weight: 900; font-size: 16px; text-transform: capitalize; }\n  .win { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(8,10,12,.82); z-index: 9; text-align: center; padding: 24px; animation: fade .3s ease-out; }\n  .win .t { font-size: 54px; animation: pop .6s var(--ease); }\n  .win h2 { margin: 8px 0 4px; font-size: 26px; }\n  .win p { color: var(--muted); margin: 0 0 18px; }\n  .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 9; }\n  .confetti i { position: absolute; top: -12px; width: 8px; height: 12px; border-radius: 2px; animation: fall linear forwards; }\n  #toast { position: fixed; left: 50%; bottom: calc(160px + env(safe-area-inset-bottom)); transform: translate(-50%, 10px); background: rgba(20,22,26,.95); padding: 9px 14px; border-radius: 4px; font-size: 14px; opacity: 0; transition: opacity .2s, transform .2s; pointer-events: none; z-index: 20; max-width: calc(100% - 32px); text-align: center; }\n  #toast.show { opacity: 1; transform: translate(-50%, 0); }\n\n  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } }\n  @keyframes fade { from { opacity: 0; } }\n  @keyframes up { from { transform: translateY(100%); } }\n  @keyframes pop { from { transform: scale(.4); opacity: 0; } }\n  @keyframes flyIn { from { transform: translateY(160px) rotate(-14deg) scale(.8); opacity: 0; } }\n  @keyframes dealIn { from { transform: translateY(-120px) scale(.7); opacity: 0; } }\n  @keyframes spin { to { transform: rotate(360deg); } }\n  @keyframes pulse { 50% { opacity: .65; } }\n  @keyframes nudge { 50% { transform: translateY(-4px); } }\n  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }\n</style>\n</head>\n<body>\n<div id=\"app\"><div class=\"center\">Loading…</div></div>\n<div id=\"toast\"></div>\n<script>\n(() => {\n  'use strict';\n  const TG = window.Telegram && window.Telegram.WebApp;\n  const initData = TG ? TG.initData : '';\n  const hashGame = (location.hash.match(/g=?(\\d+)/) || [])[1];\n  const game = (TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || (hashGame ? 'g' + hashGame : '');\n  const app = document.getElementById('app');\n  const NAMES = { r: 'red', y: 'yellow', g: 'green', b: 'blue' };\n  const AVC = ['#53fc18', '#3aa0ff', '#ffc933', '#ff4d4d', '#b07cff', '#ff9d00', '#00d1c1', '#ff6fb1'];\n  let S = null, skew = 0, busy = false, pollT = null, callNext = false, lastTop = null, lastHand = [], myTurnBefore = false, picker = null, shownWin = false;\n\n  if (TG) { TG.ready(); TG.expand(); try { TG.setHeaderColor('#0e1013'); TG.setBackgroundColor('#0e1013'); TG.disableVerticalSwipes && TG.disableVerticalSwipes(); } catch (e) {} }\n  const haptic = k => { try { k === 'turn' ? TG.HapticFeedback.notificationOccurred('success') : k === 'err' ? TG.HapticFeedback.notificationOccurred('error') : TG.HapticFeedback.impactOccurred('light'); } catch (e) {} };\n  let toastT;\n  const toast = t => { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); };\n  const h = (tag, attrs, ...kids) => {\n    const el = document.createElement(tag);\n    for (const [k, v] of Object.entries(attrs || {})) {\n      if (v == null || v === false) continue;\n      if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'style') el.style.cssText = v; else el.setAttribute(k, v === true ? '' : v);\n    }\n    for (const c of kids.flat()) if (c != null && c !== false) el.append(c);\n    return el;\n  };\n  const avatar = (p, i) => h('span', { class: 'av', style: `background:${AVC[Math.abs(Number(p.id)) % AVC.length]}`, text: (p.name || '?').trim().slice(0, 1).toUpperCase() });\n\n  function card(c, big) {\n    const wild = c[0] === 'W', v = wild ? c : c.slice(1);\n    const sym = { S: '⊘', R: '⇄', D: '+2', W: '✦', W4: '+4' }[v] || v;\n    const corner = { W: '✦', W4: '+4' }[v] || sym;\n    return h('div', { class: 'cc ' + (wild ? 'w' : c[0]) + (big ? ' big' : ''), 'data-c': c },\n      h('div', { class: 'in' }, h('span', { class: 'sym' + (sym.length > 1 ? ' small' : '') + (v === '6' || v === '9' ? ' u' : ''), text: sym })),\n      h('span', { class: 'cr a' + (v === '6' || v === '9' ? ' u' : ''), text: corner }), h('span', { class: 'cr z' + (v === '6' || v === '9' ? ' u' : ''), text: corner }));\n  }\n  const val = c => (c[0] === 'W' ? c : c.slice(1));\n  const canPlay = c => !!S && (c[0] === 'W' || c[0] === S.color || (!!S.top && val(c) === val(S.top)));\n\n  async function api(op, extra) {\n    const r = await fetch('play/api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData, game, op, v: S ? S.v : 0, ...(extra || {}) }) });\n    const j = await r.json().catch(() => ({ error: 'Bad response from the bot.' }));\n    if (j.state) take(j.state);\n    if (j.error) throw new Error(j.error);\n    return j;\n  }\n  function take(j) {\n    if (j.same) { skew = j.now - Date.now(); return; }\n    S = j; skew = j.now - Date.now(); render();\n  }\n  async function poll() {\n    clearTimeout(pollT);\n    try { take(await api('state')); } catch (e) { if (!S) { app.replaceChildren(h('div', { class: 'center', text: e.message })); return; } }\n    if (S && (S.status === 'done' || S.status === 'cancelled')) return;\n    pollT = setTimeout(poll, document.hidden ? 5000 : S && S.status === 'play' ? 1200 : 2000);\n  }\n  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });\n  async function act(op, extra) {\n    if (busy) return; busy = true;\n    try { take(await api(op, extra)); haptic(); }\n    catch (e) { haptic('err'); toast(e.message); }\n    finally { busy = false; }\n  }\n\n  function header() {\n    return h('div', { class: 'head' },\n      h('div', { class: 'logo' }, ['r', 'y', 'g', 'b'].map(c => h('i', { style: `background:var(--${c})` }))),\n      h('h1', null, 'Color ', h('span', { text: 'Clash' })),\n      S && S.chat ? h('span', { class: 'where', text: S.chat }) : null);\n  }\n\n  function lobby() {\n    const me = S.players.find(p => p.id === S.me), host = S.players.find(p => p.id === S.host);\n    const isHost = S.host === S.me;\n    return [header(), h('div', { class: 'lobby' },\n      h('div', { class: 'card-box' },\n        h('h2', { text: `Players ${S.players.length}/${S.max}` }),\n        h('div', { class: 'plist' }, S.players.map((p, i) => h('div', { class: 'pl', style: `animation-delay:${i * 40}ms` }, avatar(p, i), h('span', { class: 'nm', text: p.name + (p.id === S.me ? ' (you)' : '') }), p.id === S.host ? h('span', { class: 'tag', text: 'Host' }) : null)))),\n      !me ? h('button', { class: 'btn primary wide', onclick: () => act('join') }, '🃏 Join the game')\n        : isHost ? h('button', { class: 'btn primary wide', disabled: S.players.length < 2, onclick: () => act('start') }, S.players.length < 2 ? 'Waiting for players…' : `▶ Start (${S.players.length} players)`)\n        : h('div', { class: 'card-box', style: 'text-align:center;color:var(--muted)', text: `Waiting for ${host ? host.name : 'the host'} to start…` }),\n      me ? h('button', { class: 'btn danger wide', onclick: () => act('leave') }, 'Leave') : null,\n      h('div', { class: 'card-box' }, h('h2', { text: 'How to play' }), h('ul', { class: 'rules' },\n        h('li', { text: 'Match the top card by colour or by number/symbol.' }),\n        h('li', { text: '⊘ skips the next player, ⇄ reverses the order, +2 makes the next player draw 2.' }),\n        h('li', { text: '✦ Wild lets you pick the colour. +4 also makes the next player draw 4.' }),\n        h('li', { text: \"Can't play? Tap the deck to draw. If the new card fits you can play it.\" }),\n        h('li', { text: 'Down to your last card? Tap LAST CARD before you play your second-to-last, or anyone can catch you for +2.' }),\n        h('li', { text: 'First to play all their cards wins. Turns are 45 seconds.' }))))];\n  }\n\n  function table() {\n    const me = S.players.find(p => p.id === S.me), turnP = S.players.find(p => p.turn);\n    const mine = S.status === 'play' && turnP && turnP.id === S.me;\n    if (mine && !myTurnBefore) haptic('turn');\n    myTurnBefore = mine;\n    const cc = S.color ? `var(--${S.color})` : 'var(--accent)';\n    const chips = h('div', { class: 'players' }, S.players.map((p, i) => {\n      const catchable = S.uncalled === p.id && p.id !== S.me && me;\n      return h('div', { class: 'chip' + (p.turn ? ' turn' : '') + (p.n === 1 ? ' one' : '') }, avatar(p, i),\n        h('div', null, h('div', { class: 'nm', text: p.id === S.me ? 'You' : p.name }), h('div', { class: 'ct' }, h('b', { text: String(p.n) }), p.n === 1 ? ' card' : ' cards')),\n        catchable ? h('button', { class: 'catch', onclick: () => act('catch') }, 'CATCH!') : null);\n    }));\n    const left = S.turnEndsAt ? S.turnEndsAt - (Date.now() + skew) : 0;\n    const timer = h('div', { class: 'timer' }, h('i', { id: 'tbar', style: `width:${Math.max(0, Math.min(100, left / 450))}%` }));\n    const status = h('div', { class: 'status' + (mine ? ' mine' : '') },\n      S.status === 'done' ? (S.winner ? `🏆 ${S.winner.id === S.me ? 'You win!' : S.winner.name + ' wins!'}` : 'Game over')\n        : mine ? (S.drew ? 'Play the card you drew, or pass' : 'Your turn!') : turnP ? `${turnP.name}'s turn` : '');\n    const topEl = S.top ? card(S.top, true) : h('div', { class: 'cc big' });\n    if (S.top && lastTop !== null && S.top + S.log.length !== lastTop) topEl.classList.add('fly');\n    lastTop = S.top + S.log.length;\n    const canDraw = mine && !S.drew;\n    const deck = h('button', { class: 'deckbtn' + (canDraw ? ' can' : ''), disabled: !canDraw, onclick: () => act('draw'), 'aria-label': 'Draw a card' },\n      h('div', { class: 'cc-back' }, h('b', { text: 'TOOLBOT' })), h('span', { class: 'count', text: S.deck + ' left' }));\n    const tbl = h('div', { class: 'table', style: `--cc:${cc}` },\n      h('div', { class: 'dir' + (S.dir < 0 ? ' rev' : '') }),\n      deck, h('div', { class: 'pile' }, topEl, S.color ? h('span', { class: 'colordot', text: '● ' + NAMES[S.color] }) : null));\n    const last = S.log[S.log.length - 1] || '';\n    const parts = [header(), chips, timer, status, tbl, h('div', { class: 'log', text: last })];\n    if (me && S.status === 'play') {\n      const acts = h('div', { class: 'actions' });\n      if (mine && S.drew) acts.append(h('button', { class: 'btn', onclick: () => act('pass') }, 'Pass'));\n      if (mine && me.n === 2) acts.append(h('button', { class: 'btn call' + (callNext ? ' on' : ''), onclick: () => { callNext = !callNext; haptic(); render(); } }, callNext ? '✓ LAST CARD called' : '🔥 LAST CARD'));\n      if (S.uncalled && S.uncalled !== S.me) acts.append(h('button', { class: 'btn call', onclick: () => act('catch') }, '🚨 Catch ' + ((S.players.find(p => p.id === S.uncalled) || {}).name || '')));\n      parts.push(acts);\n      const hand = h('div', { class: 'hand' + (mine ? '' : ' wait') });\n      const fresh = S.hand.filter((c, i) => (lastHand[i] !== c));\n      S.hand.forEach((c, i) => {\n        const ok = mine && (S.drew ? c === S.drew && i === S.hand.lastIndexOf(c) : canPlay(c));\n        const el = card(c);\n        el.classList.add(mine ? (ok ? 'ok' : 'no') : 'idle');\n        if (lastHand.length && i >= lastHand.length) el.classList.add('new');\n        el.style.zIndex = i;\n        if (ok) el.addEventListener('click', () => play(c));\n        else if (mine) el.addEventListener('click', () => { haptic('err'); toast(S.drew ? 'You can only play the card you drew.' : \"That card doesn't match.\"); });\n        hand.append(el);\n      });\n      lastHand = S.hand.slice();\n      parts.push(hand);\n    } else if (S.status === 'play') parts.push(h('div', { class: 'spect', text: \"You're watching. Join the next game when it starts.\" }));\n    else parts.push(h('div', { class: 'spect' }, h('button', { class: 'btn primary', onclick: () => TG ? TG.close() : null }, 'Back to the chat')));\n    return parts;\n  }\n\n  function play(c) {\n    if (c[0] === 'W') return pickColor(color => act('play', { card: c, color, call: callNext }).then(() => { callNext = false; }));\n    act('play', { card: c, call: callNext }).then(() => { callNext = false; });\n  }\n  function pickColor(done) {\n    if (picker) picker.remove();\n    picker = h('div', { class: 'sheet', onclick: e => { if (e.target === picker) { picker.remove(); picker = null; } } },\n      h('div', { class: 'box' }, h('h3', { text: 'Pick a colour' }), h('div', { class: 'colors' },\n        ['r', 'y', 'g', 'b'].map(c => h('button', { style: `background:var(--${c});color:${c === 'r' || c === 'b' ? '#fff' : '#0b0e0f'}`, onclick: () => { picker.remove(); picker = null; done(c); } }, NAMES[c])))));\n    document.body.append(picker);\n  }\n  function winScreen() {\n    if (shownWin || !S.winner) return;\n    shownWin = true;\n    const me = S.winner.id === S.me;\n    if (me) haptic('turn');\n    const conf = h('div', { class: 'confetti' });\n    for (let i = 0; i < 60; i++) conf.append(h('i', { style: `left:${Math.random() * 100}%;background:var(--${'rygb'[i % 4]});animation-duration:${1.6 + Math.random() * 1.8}s;animation-delay:${Math.random() * .6}s` }));\n    const w = h('div', { class: 'win' }, h('div', null, h('div', { class: 't', text: me ? '🏆' : '🃏' }), h('h2', { text: me ? 'You win!' : S.winner.name + ' wins!' }),\n      h('p', { text: 'Start another round with /clash in the group.' }),\n      h('button', { class: 'btn primary', onclick: () => { w.remove(); conf.remove(); } }, 'See the table')));\n    document.body.append(w, conf);\n    setTimeout(() => conf.remove(), 4500);\n  }\n\n  function render() {\n    if (!S) return;\n    const keep = document.querySelector('.hand'), sx = keep ? keep.scrollLeft : 0;\n    if (S.status === 'lobby') app.replaceChildren(...lobby());\n    else if (S.status === 'cancelled') app.replaceChildren(header(), h('div', { class: 'center', text: 'This game was closed. Start a new one with /clash in the group.' }));\n    else { app.replaceChildren(...table()); if (S.status === 'done') winScreen(); }\n    const hand = document.querySelector('.hand');\n    if (hand) {\n      // squeeze the cards together so the whole hand fits the screen (scrolls only past ~14 cards)\n      const n = hand.children.length, room = hand.clientWidth - 28;\n      if (n > 1) hand.style.setProperty('--ov', Math.max(-52, Math.min(-6, Math.floor((room - 74 * n) / (n - 1)))) + 'px');\n      hand.scrollLeft = sx;\n    }\n  }\n  setInterval(() => {\n    const bar = document.getElementById('tbar');\n    if (!bar || !S || !S.turnEndsAt || S.status !== 'play') return;\n    const left = S.turnEndsAt - (Date.now() + skew);\n    bar.style.width = Math.max(0, Math.min(100, left / 450)) + '%';\n    bar.classList.toggle('low', left < 10000);\n  }, 300);\n\n  if (!initData) { app.replaceChildren(h('div', { class: 'center', text: 'Open Color Clash from the Play button in your Telegram group.' })); return; }\n  if (!game) { app.replaceChildren(header(), h('div', { class: 'center', text: 'No game picked. Type /clash in a group to start one, then tap Play.' })); return; }\n  poll();\n})();\n</script>\n</body>\n</html>\n";
+const PLAY_HTML = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no\">\n<title>Color Clash</title>\n<script src=\"https://telegram.org/js/telegram-web-app.js\"></script>\n<style>\n  :root {\n    --bg: #0e1013; --panel: #191b1f; --panel2: #24272c; --line: #2f333a; --text: #eff1f3; --muted: #8b929b; --accent: #53fc18;\n    --r: #ff4d4d; --y: #ffc933; --g: #53fc18; --b: #3aa0ff; --ease: cubic-bezier(.16, 1, .3, 1); --amb: #53fc18;\n  }\n  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }\n  html, body { margin: 0; background: var(--bg); color: var(--text); height: 100%; }\n  body { font: 15px/1.35 Inter, -apple-system, \"Segoe UI\", Roboto, system-ui, sans-serif; overflow: hidden; user-select: none; -webkit-user-select: none; }\n  button { font: inherit; color: inherit; border: 0; cursor: pointer; }\n  #app { height: 100%; display: flex; flex-direction: column; max-width: 560px; margin: 0 auto; position: relative; }\n  .center { flex: 1; display: grid; place-items: center; text-align: center; padding: 24px; color: var(--muted); }\n\n  /* header */\n  .head { display: flex; align-items: center; gap: 10px; padding: 10px 14px 6px; position: relative; z-index: 2; }\n  .logo { display: flex; gap: 2px; }\n  .logo i { width: 8px; height: 13px; border-radius: 2px; display: block; animation: logo 2.4s ease-in-out infinite; }\n  .logo i:nth-child(2) { animation-delay: .12s; } .logo i:nth-child(3) { animation-delay: .24s; } .logo i:nth-child(4) { animation-delay: .36s; }\n  .head h1 { font-size: 17px; margin: 0; font-weight: 900; letter-spacing: -.01em; }\n  .head h1 span { color: var(--accent); }\n  .head .where { color: var(--muted); font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; text-align: right; }\n  .histbtn { flex: none; background: var(--panel2); border-radius: 4px; padding: 6px 10px; font-size: 12px; font-weight: 800; color: var(--text); }\n\n  /* buttons */\n  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 18px; border-radius: 4px; font-weight: 800; background: var(--panel2); transition: transform .15s var(--ease), opacity .2s; position: relative; overflow: hidden; }\n  .btn:active { transform: scale(.96); }\n  .btn.primary { background: var(--accent); color: #0b0e0f; }\n  .btn.primary.ready::after { content: \"\"; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.55) 50%, transparent 65%); transform: translateX(-100%); animation: shine 2.2s ease-in-out infinite; }\n  .btn.danger { color: #ff6b6b; }\n  .btn:disabled { opacity: .45; pointer-events: none; }\n  .btn.wide { width: 100%; }\n\n  /* lobby */\n  .lobby { flex: 1; overflow: auto; padding: 6px 14px 20px; display: grid; gap: 12px; align-content: start; position: relative; z-index: 1; }\n  .box { background: color-mix(in srgb, var(--panel) 92%, transparent); border-radius: 4px; padding: 14px; backdrop-filter: blur(6px); }\n  .box h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); display: flex; justify-content: space-between; }\n  .plist { display: grid; gap: 6px; }\n  .pl { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 4px; background: var(--panel2); }\n  .pl.new { animation: joinIn .7s var(--ease) backwards; }\n  .pl .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }\n  .pl .tag { font-size: 11px; font-weight: 800; color: var(--accent); text-transform: uppercase; letter-spacing: .08em; }\n  .waitdots i { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; margin: 0 2px; animation: dot 1.2s ease-in-out infinite; }\n  .waitdots i:nth-child(2) { animation-delay: .15s; } .waitdots i:nth-child(3) { animation-delay: .3s; }\n  .rules { color: var(--muted); font-size: 13.5px; margin: 0; padding-left: 18px; }\n  .rules li + li { margin-top: 4px; }\n  .floaters { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 0; }\n  .floaters .cc { position: absolute; opacity: .16; animation: drift linear infinite; }\n\n  .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 13px; color: #0b0e0f; flex: none; position: relative; }\n\n  /* players */\n  .players { display: flex; gap: 4px; overflow-x: auto; padding: 6px 14px 10px; scrollbar-width: none; align-items: center; position: relative; z-index: 2; }\n  .players::-webkit-scrollbar { display: none; }\n  .sep { color: var(--line); font-weight: 900; flex: none; font-size: 14px; }\n  .chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 5px; border-radius: 6px; background: var(--panel); border: 1px solid transparent; transition: border-color .35s, background .35s, opacity .4s, filter .4s; position: relative; }\n  .chip .ring { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--tc, var(--accent)) calc(var(--p, 0) * 1%), transparent 0); flex: none; transition: --p .3s linear; }\n  .chip .ring .av { width: 30px; height: 30px; box-shadow: 0 0 0 2px var(--panel); }\n  .chip.turn { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); animation: turnGlow 1.8s ease-in-out infinite; }\n  .chip .nm { font-weight: 700; font-size: 13px; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  .chip .ct { font: 800 12px ui-monospace, Menlo, monospace; color: var(--muted); display: flex; align-items: center; gap: 4px; }\n  .chip .ct b { color: var(--text); display: inline-block; min-width: 1ch; }\n  .chip.one .ct b { color: #ff6b6b; }\n  .chip.one { box-shadow: 0 0 0 1px rgba(255,77,77,.5), 0 0 16px rgba(255,77,77,.25); }\n  .chip.fire { box-shadow: 0 0 0 1px #ff9d00, 0 0 22px rgba(255,140,0,.5); }\n  .chip.fire .ring .av::after { content: \"🔥\"; position: absolute; right: -6px; top: -8px; font-size: 14px; animation: flick .5s ease-in-out infinite alternate; }\n  .chip.gone { opacity: .35; filter: grayscale(1); }\n  .chip .last { position: absolute; right: -5px; top: -7px; transform: rotate(10deg); }\n  .chip .catch { position: absolute; inset: auto 4px -11px auto; background: #ff4d4d; color: #fff; font-size: 11px; font-weight: 900; padding: 4px 8px; border-radius: 4px; animation: pop .35s var(--ease), wiggle 1s ease-in-out .4s infinite; z-index: 2; }\n\n  /* mini cards (feed, chips, history) */\n  .mc { display: inline-grid; place-items: center; width: 18px; height: 26px; border-radius: 3px; font: 900 10px/1 Inter, system-ui, sans-serif; color: #fff; flex: none; box-shadow: 0 2px 4px rgba(0,0,0,.4); background: var(--c); }\n  .mc.r { --c: var(--r); } .mc.y { --c: var(--y); color: #0b0e0f; } .mc.g { --c: var(--g); color: #0b0e0f; } .mc.b { --c: var(--b); }\n  .mc.w { background: conic-gradient(var(--r) 0 25%, var(--y) 0 50%, var(--g) 0 75%, var(--b) 0); text-shadow: 0 1px 2px #000; }\n\n  .timer { height: 3px; background: var(--panel2); margin: 0 14px; border-radius: 2px; overflow: hidden; position: relative; z-index: 2; }\n  .timer i { display: block; height: 100%; background: var(--accent); width: 100%; transition: width .3s linear, background .3s; }\n  .timer i.low { background: #ff4d4d; animation: blink .5s steps(2) infinite; }\n  .status { text-align: center; padding: 8px 14px 0; min-height: 36px; position: relative; z-index: 2; }\n  .status span { display: inline-block; font-weight: 900; font-size: 15px; padding: 4px 12px; border-radius: 99px; background: var(--panel); color: var(--muted); }\n  .status.mine span { color: #0b0e0f; background: var(--accent); animation: pillPulse 1.4s ease-in-out infinite; }\n\n  /* table */\n  .table { flex: 1; min-height: 160px; display: flex; align-items: center; justify-content: center; gap: 34px; position: relative; }\n  .amb { position: absolute; width: 300px; height: 300px; border-radius: 50%; background: var(--amb); filter: blur(70px); opacity: .17; transition: background-color .9s ease; pointer-events: none; }\n  .dir { position: absolute; inset: 0; margin: auto; width: 240px; height: 240px; border-radius: 50%; pointer-events: none; animation: spin 16s linear infinite; }\n  .dir.rev { animation-direction: reverse; }\n  .dir svg { width: 100%; height: 100%; overflow: visible; }\n  .dir circle { fill: none; stroke: var(--amb); stroke-opacity: .35; stroke-width: 2; stroke-dasharray: 6 9; transition: stroke .9s; }\n  .dir path { fill: var(--amb); fill-opacity: .6; transition: fill .9s; }\n  .pile { position: relative; width: 96px; height: 140px; }\n  .pile > .cc { position: absolute; left: 0; top: 0; }\n  .pile .under { filter: brightness(.7); }\n  .colorlbl { position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .14em; color: var(--amb); white-space: nowrap; transition: color .6s; }\n  .deckbtn { position: relative; background: none; padding: 0; width: 96px; height: 140px; }\n  .deckbtn .stack { position: absolute; inset: 0; }\n  .deckbtn .stack .back { position: absolute; inset: 0; }\n  .deckbtn .stack .back:nth-child(1) { transform: translate(4px, 4px); filter: brightness(.6); }\n  .deckbtn .stack .back:nth-child(2) { transform: translate(2px, 2px); filter: brightness(.8); }\n  .deckbtn .count { position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%); font: 700 11px ui-monospace, monospace; color: var(--muted); white-space: nowrap; }\n  .deckbtn.can .stack .back:last-child { box-shadow: 0 0 0 3px var(--accent), 0 0 26px rgba(83,252,24,.45); animation: nudge 1.4s ease-in-out infinite; }\n  .deckbtn.can::after { content: \"TAP TO DRAW\"; position: absolute; left: 50%; top: -22px; transform: translateX(-50%); font-size: 10px; font-weight: 900; letter-spacing: .14em; color: var(--accent); white-space: nowrap; animation: blink 1.2s ease-in-out infinite; }\n\n  /* play feed */\n  .feed { padding: 0 14px; display: grid; gap: 4px; min-height: 64px; align-content: start; position: relative; z-index: 2; }\n  .fr { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 4px 8px; border-radius: 4px; background: color-mix(in srgb, var(--panel) 70%, transparent); min-height: 30px; }\n  .fr:first-child { color: var(--text); background: var(--panel); }\n  .fr:nth-child(3) { opacity: .55; }\n  .fr .dotc { width: 8px; height: 8px; border-radius: 50%; flex: none; }\n  .fr .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }\n  .fr.in { animation: feedIn .5s var(--ease); }\n\n  .actions { display: flex; gap: 8px; padding: 8px 14px 0; justify-content: center; flex-wrap: wrap; min-height: 8px; position: relative; z-index: 3; }\n  .actions .btn { min-height: 40px; font-size: 14px; animation: popSoft .35s var(--ease); }\n  .btn.call { background: linear-gradient(135deg, #ff4d4d, #ff9d00); color: #fff; }\n  .btn.call:not(:disabled) { animation: popSoft .35s var(--ease), callPulse 1.2s ease-in-out .35s infinite; }\n  .btn.call.on { background: var(--panel2); color: #ff9d00; opacity: 1; }\n\n  /* hand */\n  .hand { display: flex; padding: 24px 14px calc(26px + env(safe-area-inset-bottom)); overflow-x: auto; overflow-y: visible; scrollbar-width: none; min-height: 158px; align-items: flex-end; position: relative; z-index: 3; }\n  .hand::-webkit-scrollbar { display: none; }\n  .hand .cc { margin-left: var(--ov, -22px); flex: none; transform-origin: 50% 120%; transform: translateY(var(--fy, 0px)) rotate(var(--fr, 0deg)); transition: transform .35s var(--ease), filter .25s, opacity .2s; }\n  .hand .cc:first-child { margin-left: auto; }\n  .hand .cc:last-child { margin-right: auto; }\n  .hand .cc.ok { transform: translateY(calc(var(--fy, 0px) - 16px)) rotate(var(--fr, 0deg)); cursor: pointer; }\n  .hand .cc { width: 80px; height: 117px; }\n  .hand .cc .sym { font-size: 37px; } .hand .cc .sym.small { font-size: 28px; }\n  .hand .cc.ok::after { content: \"\"; position: absolute; inset: -2px; border-radius: 9px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.7), 0 0 14px rgba(255,255,255,.2); animation: okGlow 1.8s ease-in-out infinite; pointer-events: none; }\n  .hand .cc.ok:active { transform: translateY(calc(var(--fy, 0px) - 26px)) rotate(var(--fr, 0deg)) scale(1.06); }\n  .hand .cc.no { filter: brightness(.5) saturate(.6); }\n  .hand .cc.new { animation: dealIn .6s var(--ease) backwards; }\n  .spect { text-align: center; color: var(--muted); padding: 14px 14px calc(18px + env(safe-area-inset-bottom)); font-size: 13.5px; position: relative; z-index: 2; }\n\n  /* cards: ToolBot's own look. A coloured card with a dark inner panel and a big symbol */\n  .cc { --c: var(--panel2); width: 74px; height: 108px; border-radius: 7px; background: var(--c); position: relative; box-shadow: 0 6px 16px rgba(0,0,0,.45); flex: none; }\n  .cc .in { position: absolute; inset: 5px; border-radius: 4px; background: linear-gradient(160deg, rgba(255,255,255,.08), rgba(0,0,0,.18) 40%, rgba(0,0,0,.5)); display: grid; place-items: center; overflow: hidden; }\n  .cc .in::before { content: \"\"; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 6px, transparent 6px 12px); }\n  .cc .sym { position: relative; font: 900 34px/1 Inter, system-ui, sans-serif; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.35); letter-spacing: -.03em; }\n  .cc .sym.small { font-size: 26px; }\n  .cc .u { text-decoration: underline; text-decoration-thickness: .08em; text-underline-offset: .08em; }\n  .cc .cr { position: absolute; font: 900 12px/1 Inter, system-ui, sans-serif; color: #fff; text-shadow: 0 1px 0 rgba(0,0,0,.4); }\n  .cc .cr.a { top: 8px; left: 8px; }\n  .cc .cr.z { bottom: 8px; right: 8px; transform: rotate(180deg); }\n  .cc.r { --c: var(--r); } .cc.y { --c: var(--y); } .cc.g { --c: var(--g); } .cc.b { --c: var(--b); }\n  .cc.y .sym, .cc.y .cr, .cc.g .sym, .cc.g .cr { color: #0b0e0f; text-shadow: 0 1px 0 rgba(255,255,255,.25); }\n  .cc.w { --c: #15171a; }\n  .cc.w .in { background: conic-gradient(var(--r) 0 25%, var(--y) 0 50%, var(--g) 0 75%, var(--b) 0); }\n  .cc.w .in::before { background: radial-gradient(circle, rgba(15,17,20,.92) 0 34%, transparent 35%); }\n  .cc.big { width: 96px; height: 140px; border-radius: 9px; }\n  .cc.big .sym { font-size: 46px; }\n  .cc.big .sym.small { font-size: 34px; }\n  .cc.big .cr { font-size: 15px; }\n  .back { width: 96px; height: 140px; border-radius: 9px; background: #15171a; border: 3px solid #2a2e35; box-shadow: 0 8px 20px rgba(0,0,0,.45); display: grid; place-items: center; position: relative; overflow: hidden; }\n  .back::before { content: \"\"; position: absolute; inset: 8px; border-radius: 5px; background: repeating-linear-gradient(45deg, rgba(83,252,24,.09) 0 8px, transparent 8px 16px); border: 1px solid rgba(83,252,24,.28); }\n  .back b { position: relative; font: 900 15px Inter, sans-serif; color: var(--accent); transform: rotate(-20deg); letter-spacing: .04em; }\n\n  /* effects layer */\n  #fx { position: fixed; inset: 0; pointer-events: none; z-index: 8; overflow: hidden; }\n  .f3 { position: fixed; width: 96px; height: 140px; transform-style: preserve-3d; will-change: transform; }\n  .f3 > div { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }\n  .f3 > .fb { transform: rotateY(180deg); }\n  .f3 .cc, .f3 .back { box-shadow: 0 18px 36px rgba(0,0,0,.55); }\n  .ringfx { position: fixed; border-radius: 50%; border: 4px solid; }\n  .pt { position: fixed; width: 9px; height: 13px; border-radius: 2px; }\n  .pop { position: fixed; font-weight: 900; white-space: nowrap; letter-spacing: -.02em; text-shadow: 0 4px 0 rgba(0,0,0,.45), 0 0 28px currentColor; }\n  .pop.fire { background: linear-gradient(180deg, #fff3a0, #ff9d00 45%, #ff3d00); -webkit-background-clip: text; background-clip: text; color: transparent; text-shadow: none; filter: drop-shadow(0 3px 0 rgba(0,0,0,.5)) drop-shadow(0 0 16px rgba(255,120,0,.8)); }\n  .pop.stamp { border: 4px solid currentColor; border-radius: 8px; padding: 2px 10px; background: rgba(14,16,19,.75); text-shadow: none; }\n  .wave { position: fixed; inset: 0; }\n  .flash { position: fixed; inset: 0; box-shadow: inset 0 0 140px 30px rgba(255,40,40,.75); }\n  .sweep { position: fixed; left: -20px; right: -20px; height: 70px; display: grid; place-items: center; background: linear-gradient(90deg, transparent, var(--c) 18%, var(--c) 82%, transparent); }\n  .sweep span { font: 900 32px/1 Inter, system-ui, sans-serif; color: #0b0e0f; letter-spacing: .08em; transform: skewX(12deg); }\n\n  /* sheets and overlays */\n  .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; align-items: end; z-index: 10; animation: fade .2s ease-out; }\n  .sheet .box2 { background: var(--panel); border-radius: 14px 14px 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom)); animation: up .4s var(--ease); max-height: 80vh; overflow: auto; }\n  .sheet h3 { margin: 0 0 14px; text-align: center; }\n  .colors { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }\n  .colors button { height: 72px; border-radius: 8px; font-weight: 900; font-size: 17px; text-transform: capitalize; animation: popSoft .4s var(--ease) backwards; transition: transform .15s; }\n  .colors button:active { transform: scale(.94); }\n  .colors button:nth-child(2) { animation-delay: .05s; } .colors button:nth-child(3) { animation-delay: .1s; } .colors button:nth-child(4) { animation-delay: .15s; }\n  .hist { display: grid; gap: 4px; }\n  .hist .fr { color: var(--text); background: var(--panel2); }\n  .hist .fr:nth-child(3) { opacity: 1; }\n  .win { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, rgba(20,24,28,.75), rgba(8,10,12,.93)); z-index: 9; text-align: center; padding: 24px; animation: fade .4s ease-out; }\n  .win .t { font-size: 72px; line-height: 1; animation: trophy 1.1s var(--ease); display: inline-block; }\n  .win .wav { width: 64px; height: 64px; font-size: 26px; margin: 0 auto 6px; animation: pop .6s var(--ease) .2s backwards; }\n  .win h2 { margin: 10px 0 4px; font-size: 30px; animation: up2 .6s var(--ease) .25s backwards; }\n  .win h2.me { background: linear-gradient(90deg, var(--r), var(--y), var(--g), var(--b), var(--r)); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: up2 .6s var(--ease) .25s backwards, rainbow 2.5s linear infinite; }\n  .win p { color: var(--muted); margin: 0 0 18px; animation: up2 .6s var(--ease) .35s backwards; }\n  .win .btn { animation: up2 .6s var(--ease) .45s backwards; }\n  .confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 9; }\n  .confetti i { position: absolute; top: -14px; width: 8px; height: 13px; border-radius: 2px; animation: fall linear forwards; }\n  #toast { position: fixed; left: 50%; bottom: calc(170px + env(safe-area-inset-bottom)); transform: translate(-50%, 10px); background: rgba(20,22,26,.96); padding: 9px 14px; border-radius: 4px; font-size: 14px; opacity: 0; transition: opacity .2s, transform .25s var(--ease); pointer-events: none; z-index: 20; max-width: calc(100% - 32px); text-align: center; }\n  #toast.show { opacity: 1; transform: translate(-50%, 0); }\n\n  @property --p { syntax: \"<number>\"; inherits: true; initial-value: 0; }\n  @keyframes logo { 0%, 70%, 100% { transform: translateY(0); } 80% { transform: translateY(-4px); } }\n  @keyframes shine { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }\n  @keyframes joinIn { 0% { opacity: 0; transform: translateX(-30px) scale(.9); } 60% { transform: translateX(4px) scale(1.02); } 100% { opacity: 1; transform: none; } }\n  @keyframes dot { 0%, 80%, 100% { transform: translateY(0); opacity: .4; } 40% { transform: translateY(-5px); opacity: 1; } }\n  @keyframes drift { from { transform: translate(0, 110vh) rotate(0deg); } to { transform: translate(var(--dx, 40px), -160px) rotate(var(--rot, 200deg)); } }\n  @keyframes turnGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(83,252,24,.0); } 50% { box-shadow: 0 0 18px 2px rgba(83,252,24,.35); } }\n  @keyframes flick { from { transform: scale(1) rotate(-6deg); } to { transform: scale(1.2) rotate(6deg); } }\n  @keyframes wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-6deg); } 75% { transform: rotate(6deg); } }\n  @keyframes blink { 50% { opacity: .35; } }\n  @keyframes pillPulse { 50% { box-shadow: 0 0 0 6px rgba(83,252,24,.18); } }\n  @keyframes feedIn { from { opacity: 0; transform: translateY(-14px) scale(.96); background: color-mix(in srgb, var(--accent) 30%, var(--panel)); } }\n  @keyframes popSoft { from { opacity: 0; transform: scale(.85); } }\n  @keyframes callPulse { 50% { box-shadow: 0 0 0 6px rgba(255,120,0,.25), 0 0 22px rgba(255,120,0,.5); } }\n  @keyframes okGlow { 50% { box-shadow: 0 0 0 1.5px rgba(255,255,255,.45), 0 0 22px rgba(255,255,255,.4); } }\n  @keyframes dealIn { from { transform: translateY(-140px) rotate(-30deg) scale(.6); opacity: 0; } }\n  @keyframes fade { from { opacity: 0; } }\n  @keyframes up { from { transform: translateY(100%); } }\n  @keyframes up2 { from { transform: translateY(24px); opacity: 0; } }\n  @keyframes pop { from { transform: scale(.3); opacity: 0; } }\n  @keyframes trophy { 0% { transform: scale(0) rotate(-40deg); } 55% { transform: scale(1.35) rotate(10deg); } 75% { transform: scale(.92) rotate(-4deg); } 100% { transform: scale(1) rotate(0); } }\n  @keyframes rainbow { to { background-position: 200% 0; } }\n  @keyframes spin { to { transform: rotate(360deg); } }\n  @keyframes nudge { 50% { transform: translateY(-5px); } }\n  @keyframes fall { to { transform: translateY(110vh) rotate(760deg); } }\n  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01s !important; animation-iteration-count: 1 !important; } }\n</style>\n</head>\n<body>\n<div id=\"app\"><div class=\"center\">Loading…</div></div>\n<div id=\"fx\"></div>\n<div id=\"toast\"></div>\n<script>\n(() => {\n  'use strict';\n  const TG = window.Telegram && window.Telegram.WebApp;\n  const initData = TG ? TG.initData : '';\n  const hashGame = (location.hash.match(/g=?(\\d+)/) || [])[1];\n  const game = (TG && TG.initDataUnsafe && TG.initDataUnsafe.start_param) || (hashGame ? 'g' + hashGame : '');\n  const app = document.getElementById('app'), fx = document.getElementById('fx');\n  const NAMES = { r: 'red', y: 'yellow', g: 'green', b: 'blue' };\n  const HEX = { r: '#ff4d4d', y: '#ffc933', g: '#53fc18', b: '#3aa0ff' };\n  const AVC = ['#53fc18', '#3aa0ff', '#ffc933', '#ff4d4d', '#b07cff', '#ff9d00', '#00d1c1', '#ff6fb1'];\n  const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;\n  let S = null, skew = 0, busy = false, pollT = null, picker = null, shownWin = false, myTurnBefore = null, lastTurnId = null;\n  let seen = null, pileN = 0, lobbyIds = new Set();\n  const Q = []; let running = false, pending = null, speed = 1, localFly = Promise.resolve(), localPlays = [];\n\n  if (TG) { TG.ready(); TG.expand(); try { TG.setHeaderColor('#0e1013'); TG.setBackgroundColor('#0e1013'); TG.disableVerticalSwipes && TG.disableVerticalSwipes(); } catch (e) {} }\n  const haptic = k => { try { const H = TG.HapticFeedback; k === 'turn' ? H.notificationOccurred('success') : k === 'err' ? H.notificationOccurred('error') : k === 'warn' ? H.notificationOccurred('warning') : H.impactOccurred(k || 'light'); } catch (e) {} };\n  let toastT;\n  const toast = t => { const el = document.getElementById('toast'); el.textContent = t; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); };\n  const h = (tag, attrs, ...kids) => {\n    const el = document.createElement(tag);\n    for (const [k, v] of Object.entries(attrs || {})) {\n      if (v == null || v === false) continue;\n      if (k === 'class') el.className = v; else if (k === 'text') el.textContent = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v); else if (k === 'style') el.style.cssText = v; else el.setAttribute(k, v === true ? '' : v);\n    }\n    for (const c of kids.flat()) if (c != null && c !== false) el.append(c);\n    return el;\n  };\n  const wait = ms => new Promise(r => setTimeout(r, ms));\n  const T = ms => ms * speed * (RM ? .35 : 1);\n  const pcol = id => AVC[Math.abs(Number(id)) % AVC.length];\n  const avatar = p => h('span', { class: 'av', style: `background:${pcol(p.id)}`, text: (p.name || '?').trim().slice(0, 1).toUpperCase() });\n  const pname = id => { const p = S && S.players.find(x => x.id === id); return p ? (p.id === S.me ? 'You' : p.name) : 'Someone'; };\n\n  function card(c, big) {\n    const wild = c[0] === 'W', v = wild ? c : c.slice(1);\n    const sym = { S: '⊘', R: '⇄', D: '+2', W: '✦', W4: '+4' }[v] || v;\n    const corner = { W: '✦', W4: '+4' }[v] || sym;\n    const u = v === '6' || v === '9' ? ' u' : '';\n    return h('div', { class: 'cc ' + (wild ? 'w' : c[0]) + (big ? ' big' : ''), 'data-c': c },\n      h('div', { class: 'in' }, h('span', { class: 'sym' + (sym.length > 1 ? ' small' : '') + u, text: sym })),\n      h('span', { class: 'cr a' + u, text: corner }), h('span', { class: 'cr z' + u, text: corner }));\n  }\n  const back = () => h('div', { class: 'back' }, h('b', { text: 'TOOLBOT' }));\n  const mini = c => { const w = c[0] === 'W', v = w ? c : c.slice(1); return h('span', { class: 'mc ' + (w ? 'w' : c[0]), text: { S: '⊘', R: '⇄', D: '+2', W: '✦', W4: '+4' }[v] || v }); };\n  const val = c => (c[0] === 'W' ? c : c.slice(1));\n  const canPlay = c => !!S && (c[0] === 'W' || c[0] === S.color || (!!S.top && val(c) === val(S.top)));\n  // every card on the pile gets its own fixed little tilt, so the pile looks thrown, not stacked\n  const tilt = i => ({ r: ((i * 47) % 23) - 11, x: ((i * 31) % 11) - 5, y: ((i * 17) % 9) - 4 });\n  const place = (el, i) => { const t = tilt(i); el.style.transform = `translate(${t.x}px,${t.y}px) rotate(${t.r}deg)`; return el; };\n\n  /* ---------- talking to the bot ---------- */\n  async function api(op, extra) {\n    const r = await fetch('play/api', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ initData, game, op, v: (pending || S) ? (pending || S).v : 0, ...(extra || {}) }) });\n    const j = await r.json().catch(() => ({ error: 'Bad response from the bot.' }));\n    if (j.error) { if (j.state) take(j.state); throw new Error(j.error); }\n    take(j);\n    return j;\n  }\n  const maxN = j => (j.log || []).reduce((m, e) => Math.max(m, e.n || 0), 0);\n  // New state from the bot. Moves we haven't shown yet are replayed one by one before the screen catches up.\n  function take(j) {\n    skew = j.now - Date.now();\n    if (j.same) return;\n    const prev = pending || S;\n    if (seen === null || !S || j.status === 'lobby' || j.status === 'cancelled') { seen = maxN(j); S = j; pileN = j.pileN || 0; render(); return; }\n    if (prev && prev.status === 'lobby' && j.status === 'play') { // the game just started: deal\n      seen = maxN(j); S = j; pileN = j.pileN; render(); dealAnim(); sweep('GAME ON', 'var(--accent)'); return;\n    }\n    const fresh = (j.log || []).filter(e => e.n > seen);\n    seen = Math.max(seen, maxN(j));\n    pending = j;\n    Q.push(...fresh);\n    if (!running) runQueue();\n  }\n  async function runQueue() {\n    running = true;\n    try {\n      await localFly;\n      while (Q.length) {\n        speed = Q.length > 4 ? .45 : Q.length > 2 ? .7 : 1; // catch up quicker when lots happened at once\n        const e = Q.shift();\n        try { await show(e); } catch (err) { console.error(err); }\n      }\n    } finally {\n      running = false; speed = 1;\n      if (pending) { S = pending; pending = null; pileN = S.pileN || pileN; render(); }\n    }\n  }\n  async function poll() {\n    clearTimeout(pollT);\n    try { await api('state'); } catch (e) { if (!S) { app.replaceChildren(h('div', { class: 'center', text: e.message })); return; } }\n    const st = (pending || S || {}).status;\n    if (st === 'done' || st === 'cancelled') return;\n    pollT = setTimeout(poll, document.hidden ? 5000 : st === 'play' ? 1100 : 2000);\n  }\n  document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });\n  async function act(op, extra) {\n    if (busy) return false; busy = true;\n    try { await api(op, extra); haptic(); return true; }\n    catch (e) { haptic('err'); toast(e.message); return false; }\n    finally { busy = false; }\n  }\n\n  /* ---------- effects ---------- */\n  const mid = el => { const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; };\n  const $ = s => document.querySelector(s);\n  const chipOf = id => $(`.chip[data-id=\"${id}\"]`);\n  const deckEl = () => $('#deck');\n  const pileEl = () => $('#pile');\n  const spot = id => { // where cards go to or come from for a player: their hand if it's you, else their avatar\n    if (S && id === S.me && $('.hand')) { const r = $('.hand').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 + 10, me: true }; }\n    const c = chipOf(id); if (c) return { ...mid(c.querySelector('.av')), me: false };\n    return mid(deckEl() || app);\n  };\n  // a card flying across the screen in an arc; flip = it starts face down and turns over on the way\n  function fly({ code, from, to, flip = false, dur = 560, r0 = -25, r1 = 0, s0 = .4, s1 = 1, delay = 0, lift = 70 }) {\n    const el = h('div', { class: 'f3' }, h('div', { class: 'fa' }, code ? card(code, true) : back()), flip ? h('div', { class: 'fb' }, back()) : null);\n    el.style.left = (to.x - 48) + 'px'; el.style.top = (to.y - 70) + 'px';\n    fx.append(el);\n    const dx = from.x - to.x, dy = from.y - to.y, fl = a => (flip ? ` rotateY(${a}deg)` : '');\n    const a = el.animate([\n      { transform: `translate(${dx}px,${dy}px) rotate(${r0}deg) scale(${s0})` + fl(180), opacity: 0 },\n      { opacity: 1, offset: .1 },\n      { transform: `translate(${dx * .42}px,${dy * .42 - lift}px) rotate(${(r0 + r1) / 2}deg) scale(${Math.max(s0, s1) * 1.12})` + fl(90), offset: .55 },\n      { transform: `translate(0,0) rotate(${r1}deg) scale(${s1})` + fl(0), opacity: 1 },\n    ], { duration: T(dur), delay: T(delay), easing: 'cubic-bezier(.33,.75,.25,1)', fill: 'both' });\n    return a.finished.then(() => el.remove(), () => el.remove());\n  }\n  function ring(p, color, size = 120, dur = 650) {\n    const el = h('div', { class: 'ringfx', style: `left:${p.x - size / 2}px;top:${p.y - size / 2}px;width:${size}px;height:${size}px;border-color:${color}` });\n    fx.append(el);\n    el.animate([{ transform: 'scale(.35)', opacity: .95 }, { transform: 'scale(2.3)', opacity: 0 }], { duration: T(dur), easing: 'cubic-bezier(.15,.8,.25,1)' }).finished.then(() => el.remove());\n  }\n  function burst(p, colors, n = 16, dist = 120, dur = 800) {\n    if (RM) return;\n    for (let i = 0; i < n; i++) {\n      const a = (i / n) * Math.PI * 2 + Math.random() * .5, d = dist * (.45 + Math.random() * .75);\n      const el = h('i', { class: 'pt', style: `left:${p.x - 4}px;top:${p.y - 6}px;background:${colors[i % colors.length]}` });\n      fx.append(el);\n      el.animate([\n        { transform: 'translate(0,0) rotate(0) scale(1)', opacity: 1 },\n        { transform: `translate(${Math.cos(a) * d}px,${Math.sin(a) * d + 40}px) rotate(${Math.random() * 720 - 360}deg) scale(.2)`, opacity: 0 },\n      ], { duration: T(dur * (.7 + Math.random() * .5)), easing: 'cubic-bezier(.1,.75,.3,1)' }).finished.then(() => el.remove());\n    }\n  }\n  function pop(p, text, { color = '#fff', size = 44, dur = 1100, cls = '', rot = -8, rise = 40 } = {}) {\n    const el = h('div', { class: 'pop ' + cls, text, style: `left:${p.x}px;top:${p.y}px;color:${color};font-size:${size}px` });\n    fx.append(el);\n    return el.animate([\n      { transform: `translate(-50%,-50%) scale(.2) rotate(${rot}deg)`, opacity: 0 },\n      { transform: 'translate(-50%,-50%) scale(1.25) rotate(2deg)', opacity: 1, offset: .22 },\n      { transform: 'translate(-50%,-50%) scale(1) rotate(0)', opacity: 1, offset: .38 },\n      { transform: 'translate(-50%,-50%) scale(1) rotate(0)', opacity: 1, offset: .75 },\n      { transform: `translate(-50%,calc(-50% - ${rise}px)) scale(.85)`, opacity: 0 },\n    ], { duration: T(dur), easing: 'ease-out' }).finished.then(() => el.remove());\n  }\n  function stamp(p, text, color) {\n    const el = h('div', { class: 'pop stamp', text, style: `left:${p.x}px;top:${p.y}px;color:${color};font-size:22px` });\n    fx.append(el);\n    return el.animate([\n      { transform: 'translate(-50%,-50%) scale(3) rotate(-18deg)', opacity: 0 },\n      { transform: 'translate(-50%,-50%) scale(.92) rotate(-10deg)', opacity: 1, offset: .22 },\n      { transform: 'translate(-50%,-50%) scale(1) rotate(-10deg)', opacity: 1, offset: .8 },\n      { transform: 'translate(-50%,-50%) scale(1.1) rotate(-10deg)', opacity: 0 },\n    ], { duration: T(1100), easing: 'cubic-bezier(.2,.9,.3,1)' }).finished.then(() => el.remove());\n  }\n  function shake(el, px = 7, dur = 450) {\n    if (!el || RM) return;\n    el.animate([0, -1, 1, -1, 1, -.5, .5, 0].map(k => ({ transform: `translateX(${k * px}px)` })), { duration: T(dur), easing: 'ease-out' });\n  }\n  function wave(p, color) {\n    const el = h('div', { class: 'wave', style: `background:${color}` });\n    fx.append(el);\n    el.animate([\n      { clipPath: `circle(0px at ${p.x}px ${p.y}px)`, opacity: .5 },\n      { clipPath: `circle(140vmax at ${p.x}px ${p.y}px)`, opacity: 0 },\n    ], { duration: T(950), easing: 'cubic-bezier(.3,.7,.3,1)' }).finished.then(() => el.remove());\n  }\n  function flash() {\n    const el = h('div', { class: 'flash' }); fx.append(el);\n    el.animate([{ opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 0 }], { duration: T(700) }).finished.then(() => el.remove());\n  }\n  function sweep(text, color, at = .42) {\n    const el = h('div', { class: 'sweep', style: `top:${innerHeight * at - 35}px;--c:${color}` }, h('span', { text }));\n    fx.append(el);\n    return el.animate([\n      { transform: 'translateX(-115%) skewX(-12deg)', opacity: 1 },\n      { transform: 'translateX(0) skewX(-12deg)', offset: .28 },\n      { transform: 'translateX(2%) skewX(-12deg)', offset: .72 },\n      { transform: 'translateX(115%) skewX(-12deg)', opacity: 1 },\n    ], { duration: T(1300), easing: 'cubic-bezier(.5,0,.3,1)' }).finished.then(() => el.remove());\n  }\n  function bump(id, d) {\n    const b = $(`.chip[data-id=\"${id}\"] .ct b`); if (!b) return;\n    b.textContent = Math.max(0, Number(b.textContent) + d);\n    b.animate([{ transform: 'scale(1.9)', color: d > 0 ? '#ff6b6b' : '#53fc18' }, { transform: 'scale(1)' }], { duration: T(500), easing: 'cubic-bezier(.2,.9,.3,1)' });\n    const c = chipOf(id); if (c) c.classList.toggle('one', Number(b.textContent) === 1);\n  }\n  function setAmb(color) { if (color) document.documentElement.style.setProperty('--amb', HEX[color]); }\n  function setPile(code, color, n) { // put a card on top of the pile (the old top slides under)\n    const pile = pileEl(); if (!pile) return;\n    const old = pile.querySelector('.top');\n    if (old) { old.classList.remove('top'); old.classList.add('under'); }\n    const unders = pile.querySelectorAll('.under');\n    if (unders.length > 3) unders[0].remove();\n    const el = place(card(code, true), n); el.classList.add('top'); pile.append(el);\n    const t = el.style.transform;\n    el.animate([{ transform: t + ' scale(1.14)' }, { transform: t + ' scale(.97)', offset: .6 }, { transform: t }], { duration: T(320), easing: 'ease-out' });\n    setAmb(color);\n    const lbl = $('.colorlbl'); if (lbl) lbl.textContent = '● ' + NAMES[color];\n  }\n  function feedRow(e, isNew) {\n    const who = e.by != null ? e.by : e.who;\n    return h('div', { class: 'fr' + (isNew ? ' in' : '') },\n      who != null ? h('span', { class: 'dotc', style: `background:${pcol(who)}` }) : null,\n      e.t === 'play' && e.card ? mini(e.card) : null,\n      h('span', { class: 'tx', text: e.text || '' }));\n  }\n  function feedAdd(e) {\n    const f = $('#feed'); if (!f) return;\n    f.prepend(feedRow(e, true));\n    while (f.children.length > 3) f.lastChild.remove();\n  }\n  function lastBadge(id, code) {\n    const c = chipOf(id); if (!c) return;\n    const old = c.querySelector('.last'); if (old) old.remove();\n    const m = mini(code); m.classList.add('last'); c.append(m);\n    m.animate([{ transform: 'rotate(10deg) scale(0)' }, { transform: 'rotate(10deg) scale(1.4)', offset: .6 }, { transform: 'rotate(10deg) scale(1)' }], { duration: T(450), easing: 'ease-out' });\n  }\n  function landFx(code, color) { // the moment a card hits the pile\n    const p = mid(pileEl()), v = val(code), cols = code[0] === 'W' ? [HEX[color]] : [HEX[code[0]]];\n    ring(p, HEX[color] || '#fff', 120);\n    burst(p, code[0] === 'W' ? [HEX.r, HEX.y, HEX.g, HEX.b] : cols.concat('#ffffff'), /\\d/.test(v) ? 10 : 22, /\\d/.test(v) ? 90 : 150);\n    if (code[0] === 'W') { wave(p, HEX[color]); setTimeout(() => pop({ x: p.x, y: p.y - 96 }, NAMES[color].toUpperCase() + '!', { color: HEX[color], size: 34, dur: 1100 }), T(120)); }\n    if (v === 'W4' || v === 'D') shake(pileEl(), 5, 350);\n    haptic(code[0] === 'W' || !/\\d/.test(v) ? 'medium' : 'light');\n  }\n\n  // Show one move. Each kind of move has its own animation; they play one after another.\n  async function show(e) {\n    const p = mid(pileEl() || app);\n    switch (e.t) {\n      case 'start': await sweep('GAME ON', 'var(--accent)'); break;\n      case 'play': {\n        pileN++;\n        if (e.by === S.me && localPlays[0] === e.card) { localPlays.shift(); feedAdd(e); lastBadge(e.by, e.card); break; } // already flew it when you tapped\n        const from = spot(e.by);\n        await fly({ code: e.card, from, to: p, flip: true, s0: .3, r0: -40, r1: tilt(pileN).r, dur: 620 });\n        setPile(e.card, e.color, pileN); landFx(e.card, e.color);\n        bump(e.by, -1); feedAdd(e); lastBadge(e.by, e.card);\n        await wait(T(e.card[0] === 'W' ? 700 : /\\d/.test(val(e.card)) ? 260 : 420));\n        break;\n      }\n      case 'skip': {\n        const c = chipOf(e.who); feedAdd(e);\n        if (c) { const q = mid(c); shake(c, 6); stamp({ x: Math.min(Math.max(q.x, 70), innerWidth - 70), y: q.y + 34 }, '⊘ SKIP', '#ff4d4d'); }\n        pop({ x: p.x, y: p.y }, '⊘', { color: '#fff', size: 110, dur: 800, rise: 0 });\n        haptic('warn'); await wait(T(750)); break;\n      }\n      case 'rev': {\n        feedAdd(e);\n        const d = $('.dir'); if (d) d.animate([{ transform: 'rotate(0) scale(1)' }, { transform: `rotate(${(e.dir || 1) < 0 ? -720 : 720}deg) scale(1.2)`, offset: .7 }, { transform: `rotate(${(e.dir || 1) < 0 ? -720 : 720}deg) scale(1)` }], { duration: T(1100), easing: 'cubic-bezier(.2,.8,.2,1)' });\n        const el = h('div', { class: 'pop', text: '⇄', style: `left:${p.x}px;top:${p.y}px;font-size:120px;color:#fff` }); fx.append(el);\n        el.animate([{ transform: 'translate(-50%,-50%) rotate(0) scale(.2)', opacity: 0 }, { transform: 'translate(-50%,-50%) rotate(180deg) scale(1.2)', opacity: 1, offset: .5 }, { transform: 'translate(-50%,-50%) rotate(360deg) scale(.6)', opacity: 0 }], { duration: T(1000), easing: 'cubic-bezier(.3,.7,.3,1)' }).finished.then(() => el.remove());\n        pop({ x: p.x, y: p.y + 96 }, 'REVERSE!', { color: '#fff', size: 30, dur: 1000, rot: 6 });\n        document.querySelectorAll('.players .sep').forEach((sp, i) => sp.animate([{ transform: 'rotate(0) scale(1)' }, { transform: 'rotate(180deg) scale(1.8)', color: '#fff', offset: .5 }, { transform: 'rotate(360deg) scale(1)' }], { duration: T(700), delay: i * 60, easing: 'ease-in-out' }));\n        if (e.who) { const c = chipOf(e.who); if (c) { const q = mid(c); stamp({ x: Math.min(Math.max(q.x, 70), innerWidth - 70), y: q.y + 34 }, '⊘ SKIP', '#ff4d4d'); } }\n        haptic('medium'); await wait(T(900)); break;\n      }\n      case 'hit': {\n        feedAdd(e);\n        const to = spot(e.who), big = e.k === 4;\n        const txt = h('div', { class: 'pop', text: '+' + e.k, style: `left:${p.x}px;top:${p.y}px;font-size:${big ? 92 : 76}px;color:${big ? '#fff' : '#ffc933'}` });\n        fx.append(txt);\n        await txt.animate([\n          { transform: 'translate(-50%,-50%) scale(.3)', opacity: 0 },\n          { transform: 'translate(-50%,-50%) scale(1.3)', opacity: 1, offset: .3 },\n          { transform: 'translate(-50%,-50%) scale(1.1)', opacity: 1, offset: .55 },\n          { transform: `translate(calc(-50% + ${to.x - p.x}px),calc(-50% + ${to.y - p.y}px)) scale(.4)`, opacity: .2 },\n        ], { duration: T(900), easing: 'cubic-bezier(.5,0,.3,1)' }).finished;\n        txt.remove();\n        burst(to, ['#ff4d4d', '#ffc933', '#ffffff'], 14, 70);\n        const d = deckEl() ? mid(deckEl()) : p;\n        const flights = []; for (let i = 0; i < e.k; i++) flights.push(fly({ from: d, to, s0: .7, s1: to.me ? .83 : .3, r0: 0, r1: (i - e.k / 2) * 8, delay: i * 110, dur: 480, lift: 40 }));\n        shake(chipOf(e.who), 8, 550);\n        if (e.who === S.me) { shake(app, 9, 500); haptic('heavy'); flash(); }\n        await Promise.all(flights);\n        bump(e.who, e.k);\n        await wait(T(250)); break;\n      }\n      case 'draw': case 'timeout': {\n        feedAdd(e);\n        const to = spot(e.who), d = deckEl() ? mid(deckEl()) : p;\n        if (e.t === 'timeout') pop({ x: to.x, y: to.y - 30 }, '⏱ TIME', { color: '#ff9d00', size: 22, dur: 1000 });\n        const dk = deckEl(); if (dk) dk.animate([{ transform: 'scale(1)' }, { transform: 'scale(.94)' }, { transform: 'scale(1)' }], { duration: T(250) });\n        await fly({ from: d, to, s0: .9, s1: to.me ? .83 : .3, r0: 0, r1: 8, dur: 480, lift: 40 });\n        bump(e.who, e.k || 1);\n        if (e.passed) pop({ x: to.x, y: to.y - 26 }, 'PASS', { color: '#8b929b', size: 18, dur: 800 });\n        await wait(T(180)); break;\n      }\n      case 'pass': {\n        feedAdd(e); const to = spot(e.who);\n        await pop({ x: to.x, y: to.y - 26 }, 'PASS', { color: '#8b929b', size: 20, dur: 750 });\n        break;\n      }\n      case 'uno': {\n        feedAdd(e);\n        const c = chipOf(e.who), q = c ? mid(c) : p;\n        if (c) c.classList.add('fire');\n        burst(q, ['#ff3d00', '#ff9d00', '#ffd23a', '#fff3a0'], 22, 110, 900);\n        ring(q, '#ff9d00', 90);\n        haptic('medium');\n        await pop({ x: innerWidth / 2, y: Math.max(q.y + 90, innerHeight * .3) }, 'LAST CARD!', { cls: 'fire', size: Math.min(44, innerWidth / 8.5), dur: 1300, rot: -10 });\n        break;\n      }\n      case 'catch': {\n        feedAdd(e);\n        const c = chipOf(e.who), q = c ? mid(c) : p;\n        flash(); haptic('heavy');\n        stamp({ x: Math.min(Math.max(q.x, 80), innerWidth - 80), y: q.y + 50 }, e.ok ? '🚨 CAUGHT! +2' : '❌ WRONG CALL +2', '#ff4d4d');\n        shake(c, 8);\n        const to = spot(e.who), d = deckEl() ? mid(deckEl()) : p;\n        await Promise.all([0, 1].map(i => fly({ from: d, to, s0: .7, s1: to.me ? .83 : .3, r0: 0, delay: 250 + i * 120, dur: 480 })));\n        bump(e.who, 2); if (c) c.classList.remove('fire');\n        await wait(T(300)); break;\n      }\n      case 'out': {\n        feedAdd(e); const c = chipOf(e.who);\n        if (c) { const q = mid(c); stamp({ x: Math.min(Math.max(q.x, 50), innerWidth - 50), y: q.y + 34 }, 'OUT', '#8b929b'); c.classList.add('gone'); }\n        await wait(T(800)); break;\n      }\n      case 'win': {\n        feedAdd(e);\n        for (let i = 0; i < 3; i++) { burst(p, [HEX.r, HEX.y, HEX.g, HEX.b, '#fff'], 26, 200, 1100); ring(p, Object.values(HEX)[i], 140); await wait(T(200)); }\n        break;\n      }\n      default: feedAdd(e); await wait(T(200));\n    }\n  }\n\n  // the cards flying from the deck into everyone's hands when the game starts\n  function dealAnim() {\n    const dk = deckEl(); if (!dk) return;\n    const from = mid(dk);\n    const cards = [...document.querySelectorAll('.hand .cc')];\n    cards.forEach(c => { c.style.visibility = 'hidden'; c.classList.remove('new'); });\n    cards.forEach((c, i) => {\n      const r = c.getBoundingClientRect(), cs = getComputedStyle(c);\n      fly({ code: c.dataset.c, from, to: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, flip: true, s0: .8, s1: .83, r0: 0, r1: parseFloat(cs.getPropertyValue('--fr')) || 0, delay: 350 + i * 110, dur: 560, lift: 90 })\n        .then(() => { c.style.visibility = ''; haptic('light'); });\n    });\n    S.players.filter(p => p.id !== S.me).forEach((p, k) => {\n      const to = spot(p.id);\n      for (let i = 0; i < 3; i++) fly({ from, to, s0: .8, s1: .3, r0: 0, r1: 10, delay: 350 + k * 70 + i * 160, dur: 520, lift: 50 });\n    });\n  }\n\n  /* ---------- screens ---------- */\n  function header() {\n    return h('div', { class: 'head' },\n      h('div', { class: 'logo' }, ['r', 'y', 'g', 'b'].map(c => h('i', { style: `background:var(--${c})` }))),\n      h('h1', null, 'Color ', h('span', { text: 'Clash' })),\n      h('span', { class: 'where', text: S && S.chat ? S.chat : '' }),\n      S && S.status !== 'lobby' && S.log && S.log.length ? h('button', { class: 'histbtn', onclick: history }, '📜 Plays') : null);\n  }\n  function floaters() {\n    if (RM) return null;\n    const box = h('div', { class: 'floaters' });\n    const codes = ['r7', 'bS', 'W', 'gR', 'yD', 'W4', 'b2', 'r9'];\n    codes.forEach((c, i) => {\n      const el = card(c);\n      el.style.cssText = `left:${(i * 13 + 4) % 92}%;animation-duration:${16 + (i % 4) * 5}s;animation-delay:-${i * 3.3}s;--dx:${(i % 2 ? 1 : -1) * (30 + i * 9)}px;--rot:${(i % 2 ? 1 : -1) * (160 + i * 30)}deg`;\n      box.append(el);\n    });\n    return box;\n  }\n\n  function lobby() {\n    const me = S.players.find(p => p.id === S.me), host = S.players.find(p => p.id === S.host);\n    const isHost = S.host === S.me, ready = S.players.length >= 2;\n    const rows = S.players.map(p => {\n      const isNew = !lobbyIds.has(p.id);\n      return h('div', { class: 'pl' + (isNew ? ' new' : '') }, avatar(p), h('span', { class: 'nm', text: p.name + (p.id === S.me ? ' (you)' : '') }), p.id === S.host ? h('span', { class: 'tag', text: 'Host' }) : null);\n    });\n    lobbyIds = new Set(S.players.map(p => p.id));\n    return [floaters(), header(), h('div', { class: 'lobby' },\n      h('div', { class: 'box' }, h('h2', null, h('span', { text: 'Players' }), h('span', { text: `${S.players.length}/${S.max}` })), h('div', { class: 'plist' }, rows)),\n      !me ? h('button', { class: 'btn primary wide ready', onclick: () => act('join') }, '🃏 Join the game')\n        : isHost ? h('button', { class: 'btn primary wide' + (ready ? ' ready' : ''), disabled: !ready, onclick: () => act('start') }, ready ? `▶ Start (${S.players.length} players)` : h('span', { class: 'waitdots' }, 'Waiting for players ', h('i'), h('i'), h('i')))\n        : h('div', { class: 'box', style: 'text-align:center;color:var(--muted)' }, `Waiting for ${host ? host.name : 'the host'} to start `, h('span', { class: 'waitdots' }, h('i'), h('i'), h('i'))),\n      me ? h('button', { class: 'btn danger wide', onclick: () => act('leave') }, 'Leave') : null,\n      h('div', { class: 'box' }, h('h2', null, 'How to play'), h('ul', { class: 'rules' },\n        h('li', { text: 'Match the top card by colour or by number/symbol.' }),\n        h('li', { text: '⊘ skips the next player, ⇄ reverses the order, +2 makes the next player draw 2 and miss their turn.' }),\n        h('li', { text: '✦ Wild lets you pick the colour. +4 also makes the next player draw 4.' }),\n        h('li', { text: \"Can't play? Tap the deck to draw. If something fits after that, play it, or pass.\" }),\n        h('li', { text: \"Down to 1 or 2 cards? Tap LAST CARD. If you're on 1 card without calling it, anyone can catch you for +2.\" }),\n        h('li', { text: 'First to play all their cards wins. Turns are 45 seconds.' }))))];\n  }\n\n  function table() {\n    const me = S.players.find(p => p.id === S.me), turnP = S.players.find(p => p.turn);\n    const mine = S.status === 'play' && turnP && turnP.id === S.me;\n    setAmb(S.color);\n    // last card each player put down, from the log\n    const lastOf = {}; for (const e of S.log || []) if (e.t === 'play') lastOf[e.by] = e.card;\n    const chips = h('div', { class: 'players' });\n    S.players.forEach((p, i) => {\n      if (i) chips.append(h('span', { class: 'sep', text: '›' }));\n      const catchable = (S.uncalled || []).includes(p.id) && p.id !== S.me && me;\n      chips.append(h('div', { class: 'chip' + (p.turn ? ' turn' : '') + (p.n === 1 ? ' one' : ''), 'data-id': p.id },\n        h('div', { class: 'ring', style: p.turn ? '' : '--p:0' }, avatar(p)),\n        h('div', null, h('div', { class: 'nm', text: p.id === S.me ? 'You' : p.name }), h('div', { class: 'ct' }, h('b', { text: String(p.n) }), p.n === 1 ? 'card' : 'cards')),\n        lastOf[p.id] ? (() => { const m = mini(lastOf[p.id]); m.classList.add('last'); return m; })() : null,\n        catchable ? h('button', { class: 'catch', onclick: () => act('catch', { target: p.id }) }, 'CATCH!') : null));\n    });\n    const timer = h('div', { class: 'timer' }, h('i', { id: 'tbar' }));\n    const status = h('div', { class: 'status' + (mine ? ' mine' : '') }, h('span', { text:\n      S.status === 'done' ? (S.winner ? `🏆 ${S.winner.id === S.me ? 'You win!' : S.winner.name + ' wins!'}` : 'Game over')\n        : mine ? (S.drew ? 'Play a card, or pass' : 'Your turn!') : turnP ? `${turnP.name}'s turn` : '' }));\n    const pile = h('div', { class: 'pile', id: 'pile' });\n    const under = S.under || [];\n    under.forEach((c, k) => { const el = place(card(c.split(':')[0], true), (S.pileN || 1) - under.length + k); el.classList.add('under'); pile.append(el); });\n    if (S.top) { const el = place(card(S.top, true), S.pileN || 1); el.classList.add('top'); pile.append(el); }\n    pile.append(h('span', { class: 'colorlbl', text: S.color ? '● ' + NAMES[S.color] : '' }));\n    const canDraw = mine && !S.drew;\n    const deck = h('button', { class: 'deckbtn' + (canDraw ? ' can' : ''), id: 'deck', disabled: !canDraw, onclick: () => act('draw'), 'aria-label': 'Draw a card' },\n      h('div', { class: 'stack' }, back(), back(), back()), h('span', { class: 'count', text: S.deck + ' left' }));\n    const svg = `<svg viewBox=\"0 0 240 240\"><circle cx=\"120\" cy=\"120\" r=\"116\"/><path d=\"M120 -4 l10 8 -10 8z\"/><path d=\"M120 228 l-10 8 10 8z\"/></svg>`;\n    const dir = h('div', { class: 'dir' + (S.dir < 0 ? ' rev' : '') }); dir.innerHTML = svg;\n    const tbl = h('div', { class: 'table' }, h('div', { class: 'amb' }), dir, deck, pile);\n    const feed = h('div', { class: 'feed', id: 'feed' }, (S.log || []).filter(e => e.text).slice(-3).reverse().map(e => feedRow(e, false)));\n    const parts = [header(), chips, timer, status, tbl, feed];\n    if (me && S.status === 'play') {\n      const acts = h('div', { class: 'actions' });\n      if (mine && S.drew) acts.append(h('button', { class: 'btn', onclick: () => act('pass') }, 'Pass ⏭'));\n      if (me.n <= 2) acts.append(S.yelled ? h('button', { class: 'btn call on', disabled: true }, '🔥 LAST CARD called') : h('button', { class: 'btn call', onclick: () => act('uno') }, '🔥 LAST CARD'));\n      parts.push(acts);\n      const hand = h('div', { class: 'hand' + (mine ? '' : ' wait'), id: 'hand' });\n      const n = S.hand.length, step = Math.min(5, 28 / Math.max(1, n - 1));\n      S.hand.forEach((c, i) => {\n        const ok = mine && canPlay(c), el = card(c), off = i - (n - 1) / 2;\n        el.classList.add(mine ? (ok ? 'ok' : 'no') : 'idle');\n        if (prevHand.length && (prevHand.filter(x => x === c).length < S.hand.slice(0, i + 1).filter(x => x === c).length)) el.classList.add('new');\n        el.style.setProperty('--fr', (off * step).toFixed(1) + 'deg');\n        el.style.setProperty('--fy', Math.min(14, off * off * .9).toFixed(1) + 'px');\n        el.style.zIndex = i;\n        if (ok) el.addEventListener('click', () => tapCard(c, el));\n        else if (mine) el.addEventListener('click', () => { haptic('err'); shake(el, 5, 300); toast(\"That card doesn't match.\"); });\n        hand.append(el);\n      });\n      prevHand = S.hand.slice();\n      parts.push(hand);\n    } else if (S.status === 'play') parts.push(h('div', { class: 'spect', text: \"You're watching. Join the next game when it starts.\" }));\n    else parts.push(h('div', { class: 'spect' }, h('button', { class: 'btn primary', onclick: () => TG ? TG.close() : null }, 'Back to the chat')));\n    return { parts, mine, turnP };\n  }\n  let prevHand = [];\n\n  function tapCard(c, el) {\n    if (busy || running) return;\n    if (c[0] === 'W') return pickColor(color => playCard(c, el, color));\n    playCard(c, el);\n  }\n  // your own card flies to the pile right away; the bot confirms it in the background\n  function playCard(c, el, color) {\n    const pile = pileEl(); if (!pile) return;\n    const r = el.getBoundingClientRect(), from = { x: r.left + r.width / 2, y: r.top + r.height / 2 };\n    const rot = parseFloat(getComputedStyle(el).getPropertyValue('--fr')) || 0;\n    el.style.visibility = 'hidden';\n    localPlays.push(c);\n    const n = (S.pileN || pileN) + 1;\n    localFly = fly({ code: c, from, to: mid(pile), s0: .83, r0: rot, r1: tilt(n).r, dur: 460, lift: 60 })\n      .then(() => { setPile(c, color || c[0], n); landFx(c, color || c[0]); });\n    act('play', { card: c, color }).then(ok => { if (!ok) { localPlays = []; localFly.then(() => { if (!running) render(); }); } });\n  }\n  function pickColor(done) {\n    if (picker) picker.remove();\n    picker = h('div', { class: 'sheet', onclick: e => { if (e.target === picker) { picker.remove(); picker = null; } } },\n      h('div', { class: 'box2' }, h('h3', { text: 'Pick a colour' }), h('div', { class: 'colors' },\n        ['r', 'y', 'g', 'b'].map(c => h('button', { style: `background:var(--${c});color:${c === 'r' || c === 'b' ? '#fff' : '#0b0e0f'}`, onclick: () => { picker.remove(); picker = null; done(c); } }, NAMES[c])))));\n    document.body.append(picker);\n  }\n  function history() {\n    const sh = h('div', { class: 'sheet', onclick: e => { if (e.target === sh) sh.remove(); } },\n      h('div', { class: 'box2' }, h('h3', { text: 'Every play' }), h('div', { class: 'hist' }, (S.log || []).filter(e => e.text).slice().reverse().map(e => feedRow(e, false))),\n        h('button', { class: 'btn wide', style: 'margin-top:12px', onclick: () => sh.remove() }, 'Close')));\n    document.body.append(sh);\n  }\n  function winScreen() {\n    if (shownWin || !S.winner) return;\n    shownWin = true;\n    const me = S.winner.id === S.me, wp = S.players.find(p => p.id === S.winner.id) || S.winner;\n    haptic(me ? 'turn' : 'warn');\n    const conf = h('div', { class: 'confetti' });\n    if (!RM) for (let i = 0; i < (me ? 110 : 40); i++) conf.append(h('i', { style: `left:${Math.random() * 100}%;background:var(--${'rygb'[i % 4]});animation-duration:${1.8 + Math.random() * 2}s;animation-delay:${Math.random() * .9}s;width:${6 + Math.random() * 6}px` }));\n    const w = h('div', { class: 'win' }, h('div', null,\n      me ? h('div', { class: 't', text: '🏆' }) : h('div', { class: 'av wav', style: `background:${pcol(wp.id)}`, text: (wp.name || '?').slice(0, 1).toUpperCase() }),\n      h('h2', { class: me ? 'me' : '', text: me ? 'You win!' : wp.name + ' wins!' }),\n      h('p', { text: 'Start another round with /clash in the group.' }),\n      h('button', { class: 'btn primary', onclick: () => { w.remove(); conf.remove(); } }, 'See the table')));\n    document.body.append(w, conf);\n    if (me && !RM) { let k = 0; const fw = setInterval(() => { burst({ x: innerWidth * (.15 + Math.random() * .7), y: innerHeight * (.15 + Math.random() * .4) }, [HEX.r, HEX.y, HEX.g, HEX.b, '#fff'], 24, 150, 1200); if (++k > 7) clearInterval(fw); }, 320); }\n    setTimeout(() => conf.remove(), 5000);\n  }\n\n  function render() {\n    if (!S) return;\n    // remember where each player sat, so a Reverse can slide the chips to their new places\n    const before = {}; document.querySelectorAll('.chip[data-id]').forEach(c => { before[c.dataset.id] = c.getBoundingClientRect().left; });\n    const keep = document.querySelector('.hand'), sx = keep ? keep.scrollLeft : 0;\n    if (S.status === 'lobby') { app.replaceChildren(...lobby()); return; }\n    if (S.status === 'cancelled') { app.replaceChildren(header(), h('div', { class: 'center', text: 'This game was closed. Start a new one with /clash in the group.' })); return; }\n    const { parts, mine, turnP } = table();\n    app.replaceChildren(...parts);\n    document.querySelectorAll('.chip[data-id]').forEach(c => {\n      const was = before[c.dataset.id]; if (was == null) return;\n      const dx = was - c.getBoundingClientRect().left;\n      if (Math.abs(dx) > 2) c.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: T(550), easing: 'cubic-bezier(.2,.9,.3,1)' });\n    });\n    const hand = document.querySelector('.hand');\n    if (hand) {\n      const n = hand.children.length, room = hand.clientWidth - 28 - 2 * 34; // leave room for the tilted outer cards\n      if (n > 1) hand.style.setProperty('--ov', Math.max(-54, Math.min(-6, Math.floor((room - 80 * n) / (n - 1)))) + 'px');\n      hand.scrollLeft = sx;\n    }\n    if (S.status === 'play' && turnP && turnP.id !== lastTurnId) {\n      const c = chipOf(turnP.id);\n      if (c && lastTurnId !== null) { ring(mid(c.querySelector('.av')), 'var(--accent)', 60, 700); c.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], { duration: T(450), easing: 'ease-out' }); }\n      if (mine && myTurnBefore !== null) { sweep('YOUR TURN', 'var(--accent)', .5); haptic('turn'); }\n      lastTurnId = turnP.id;\n    }\n    myTurnBefore = mine;\n    tick();\n    if (S.status === 'done') setTimeout(winScreen, T(500));\n  }\n  // turn timer: bar for you, a shrinking ring around whoever's turn it is\n  function tick() {\n    if (!S || S.status !== 'play' || !S.turnEndsAt) return;\n    const left = S.turnEndsAt - (Date.now() + skew), pct = Math.max(0, Math.min(100, left / 450));\n    const bar = document.getElementById('tbar');\n    if (bar) { bar.style.width = pct + '%'; bar.classList.toggle('low', left < 10000); }\n    const r = document.querySelector('.chip.turn .ring');\n    if (r) { r.style.setProperty('--p', pct.toFixed(1)); r.style.setProperty('--tc', left < 10000 ? '#ff4d4d' : 'var(--accent)'); }\n  }\n  setInterval(tick, 300);\n\n  if (!initData) { app.replaceChildren(h('div', { class: 'center', text: 'Open Color Clash from the Play button in your Telegram group.' })); return; }\n  if (!game) { app.replaceChildren(header(), h('div', { class: 'center', text: 'No game picked. Type /clash in a group to start one, then tap Play.' })); return; }\n  poll();\n})();\n</script>\n</body>\n</html>\n";
 // PLAY_HTML_END
 
 // APP_HTML_START (generated from src/app.html by scripts/build-app.mjs)

@@ -1,7 +1,7 @@
 /* ---------------- Color Clash: a card game played in a Mini App, started with /clash in a group ----------------
    The group gets a post with a Play link (t.me/<bot>/clash?startapp=g<id>). That link opens the game straight from
    the group, no bot chat needed. It needs the "clash" Mini App made once in BotFather (/newapp).
-   Rules: match the top card's colour or symbol. Skip, Reverse, +2, Wild (pick a colour), Wild +4. Call "Last card!"
+   Rules (from the uno-engine library, see below): match the top card's colour or symbol. Skip, Reverse, +2, Wild (pick a colour), Wild +4. Call "Last card!"
    when you're down to one, or anyone can catch you and you draw 2. First to empty their hand wins.
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
@@ -10,22 +10,25 @@ const CC_APP = 'clash';                       // the Mini App's short name in Bo
 const CC_COLORS = ['r', 'y', 'g', 'b'];       // red, yellow, green, blue
 const CC_TURN_MS = 45 * 1000;                 // a turn left this long is played for you (draw, then pass)
 const CC_IDLE_KICK = 3;                       // missing this many turns in a row takes you out of the game
-const CC_MAX = 10, CC_HAND = 7;
+const CC_MAX = 10;                            // the engine allows 2 to 10 players
 const CC_LOBBY_MS = 60 * 60 * 1000;           // a game nobody starts closes after an hour
 const CC_NAMES = { r: 'red', y: 'yellow', g: 'green', b: 'blue' };
 
-function ccDeck() {
-  const d = [];
-  for (const c of CC_COLORS) {
-    d.push(c + '0');
-    for (let i = 1; i <= 9; i++) d.push(c + i, c + i);
-    for (const a of ['S', 'R', 'D']) d.push(c + a, c + a); // Skip, Reverse, +2 (D for draw)
-  }
-  for (let i = 0; i < 4; i++) d.push('W', 'W4');
-  return gwPick(d, d.length);
+// The rules come from the uno-engine library (github.com/danguilherme/uno, MIT licence), pasted in above as
+// CC_ENGINE by scripts/build-app.mjs from src/engine.js. Its shuffle is Fisher-Yates; the random numbers it uses
+// come from ccRand (crypto) instead of Math.random. The engine keeps the game in objects, so each request loads
+// the saved JSON into a fresh engine game (ccGame), applies one move, and saves it back (ccSave).
+function ccRand() { return crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296; }
+const CC_C2E = { r: 1, b: 2, g: 3, y: 4 }, CC_E2C = { 1: 'r', 2: 'b', 3: 'g', 4: 'y' };
+const CC_V2E = { D: 10, R: 11, S: 12, W: 13, W4: 14 }, CC_E2V = { 10: 'D', 11: 'R', 12: 'S', 13: 'W', 14: 'W4' };
+// card codes the app uses: r5, bS (skip), gR (reverse), yD (+2), W, W4
+function ccCode(card) { return card.value >= 13 ? CC_E2V[card.value] : CC_E2C[card.color] + (card.value <= 9 ? card.value : CC_E2V[card.value]); }
+function ccCard(code, color) {
+  if (code[0] === 'W') { const c = new CC_ENGINE.Card(CC_V2E[code]); if (color) c.color = CC_C2E[color]; return c; }
+  const v = code.slice(1);
+  return new CC_ENGINE.Card(/^\d$/.test(v) ? Number(v) : CC_V2E[v], CC_C2E[code[0]]);
 }
 const ccVal = (c) => (c[0] === 'W' ? c : c.slice(1));
-const ccCan = (s, c) => c[0] === 'W' || c[0] === s.color || ccVal(c) === ccVal(s.top);
 function ccLabel(c) {
   if (c === 'W') return 'Wild';
   if (c === 'W4') return 'Wild +4';
@@ -33,73 +36,102 @@ function ccLabel(c) {
   return CC_NAMES[c[0]] + ' ' + v;
 }
 function ccName(u) { return ([u.first_name, u.last_name].filter(Boolean).join(' ') || (u.username ? '@' + u.username : 'Player')).slice(0, 32); }
+// Every move is logged as an event with a running number, so the app can replay each one in order (animations
+// and the play-by-play feed), even if several happened between two of its checks.
+function ccLog(s, text, ev) { s.seq = (s.seq || 0) + 1; s.log.push({ n: s.seq, text, ...(ev || {}) }); if (s.log.length > 30) s.log.shift(); }
+const ccWho = (s, id) => (s.players.find((p) => String(p.id) === String(id)) || { name: 'Someone' }).name;
 
-function ccDraw(s, p, n) {
-  for (let i = 0; i < n; i++) {
-    if (!s.deck.length) { // reshuffle the played cards (all but the top one) into a new deck
-      const top = s.pile.pop();
-      s.deck = gwPick(s.pile, s.pile.length);
-      s.pile = [top];
-      if (!s.deck.length) return;
-    }
-    p.hand.push(s.deck.pop());
-  }
+// saved JSON -> engine game. Player names inside the engine are Telegram ids (they must be unique).
+function ccGame(s) {
+  const E = CC_ENGINE;
+  const g = new E.Game(s.players.map((p) => String(p.id)));
+  g._players = s.players.map((p) => { const x = new E.Player(String(p.id)); x.hand = p.hand.map((c) => ccCard(c)); return x; });
+  g.drawPile.shuffle.cards = s.deck.map((c) => ccCard(c));
+  g.drawPile.shuffle.length = s.deck.length;
+  g._discardPile = s.pile.map((c) => { const [code, col] = c.split(':'); return ccCard(code, col); });
+  g.direction = s.dir === -1 ? E.GameDirection.COUNTER_CLOCKWISE : E.GameDirection.CLOCKWISE;
+  g._currentPlayer = g._players.find((x) => x.name === String(s.cur)) || g._players[0];
+  g.drawn = !!s.drawn;
+  g.yellers = { ...(s.yellers || {}) };
+  return g;
 }
-function ccNext(s, steps = 1) {
-  const n = s.players.length;
-  s.turn = (((s.turn + s.dir * steps) % n) + n) % n;
-  s.drew = null;
-  s.turnAt = Date.now();
+// engine game -> saved JSON (players keep the engine's seating order, which flips on Reverse)
+function ccSave(s, g, newTurn) {
+  const byId = Object.fromEntries(s.players.map((p) => [String(p.id), p]));
+  s.players = g.players.map((x) => Object.assign(byId[x.name], { hand: x.hand.map(ccCode) }));
+  s.deck = g.deck.cards.map(ccCode);
+  s.pile = g.discardPile.map((c) => ccCode(c) + (c.isWildCard() ? ':' + CC_E2C[c.color] : ''));
+  const top = g.discardedCard;
+  s.top = ccCode(top); s.color = CC_E2C[top.color];
+  s.dir = g.playingDirection === CC_ENGINE.GameDirection.COUNTER_CLOCKWISE ? -1 : 1;
+  s.yellers = Object.fromEntries(Object.entries(g.yellers).filter(([, v]) => v));
+  s.drawn = g.hasDrawn;
+  const cur = Number(g.currentPlayer.name);
+  if (newTurn || cur !== s.cur) { s.cur = cur; s.turnAt = Date.now(); }
+  if (g.winner) ccFinish(s, byId[g.winner.name]);
 }
-function ccLog(s, text) { s.log.push(text); if (s.log.length > 8) s.log.shift(); }
 
 function ccStart(s) {
-  s.deck = ccDeck(); s.pile = []; s.dir = 1; s.drew = null; s.uncalled = null; s.log = []; s.winner = null;
-  for (const p of s.players) { p.hand = []; p.idle = 0; ccDraw(s, p, CC_HAND); }
-  let top = s.deck.pop();
-  while (!/^[rygb]\d$/.test(top)) { s.deck.unshift(top); top = s.deck.pop(); } // start on a number card
-  s.pile.push(top); s.top = top; s.color = top[0];
-  s.turn = gwPick(s.players.map((_, i) => i), 1)[0];
-  s.turnAt = Date.now(); s.status = 'play'; s.startedAt = Date.now();
-  ccLog(s, `Game on! ${s.players[s.turn].name} goes first.`);
+  const g = new CC_ENGINE.Game(s.players.map((p) => String(p.id)));
+  s.log = []; s.winner = null; s.cur = null; s.status = 'play'; s.startedAt = Date.now();
+  for (const p of s.players) p.idle = 0;
+  ccSave(s, g, true);
+  ccLog(s, `Game on! ${ccWho(s, s.cur)} goes first.`, { t: 'start', who: s.cur });
 }
-
 function ccFinish(s, p) {
   s.status = 'done'; s.winner = { id: p.id, name: p.name }; s.endedAt = Date.now();
-  ccLog(s, `🏆 ${p.name} won!`);
+  ccLog(s, `🏆 ${p.name} won!`, { t: 'win', who: p.id });
 }
 
-// Take someone out (left, or missed too many turns). Their cards go back under the deck.
+// Take someone out of a running game (left, or missed too many turns). Their cards go under the deck.
+function ccDrop(s, id, why) {
+  const g = ccGame(s), x = g.getPlayer(String(id));
+  if (!x) return;
+  const wasTurn = g.currentPlayer === x;
+  if (wasTurn) g.goToNextPlayer(true);
+  g._players.splice(g._players.indexOf(x), 1);
+  g.drawPile.shuffle.putOnBottomOfDeck(x.hand);
+  delete g.yellers[x.name];
+  const name = ccWho(s, id);
+  ccSave(s, g, wasTurn);
+  ccLog(s, `${name} ${why}.`, { t: 'out', who: Number(id) });
+  if (s.players.length < 2) { if (s.players.length) ccFinish(s, s.players[0]); else s.status = 'done'; }
+}
 function ccRemove(s, idx, why) {
   const p = s.players[idx];
-  if (s.status === 'play') s.deck.unshift(...p.hand);
+  if (s.status === 'play') return ccDrop(s, p.id, why);
   s.players.splice(idx, 1);
-  if (s.uncalled === p.id) s.uncalled = null;
-  if (s.status === 'lobby') {
-    if (s.host === p.id && s.players.length) s.host = s.players[0].id;
-    return;
-  }
-  if (s.status !== 'play') return;
-  ccLog(s, `${p.name} ${why}.`);
-  if (s.players.length < 2) { if (s.players.length) ccFinish(s, s.players[0]); else s.status = 'done'; return; }
-  if (idx < s.turn) s.turn--;
-  else if (idx === s.turn) { s.turn = s.dir === 1 ? idx % s.players.length : (idx - 1 + s.players.length) % s.players.length; s.drew = null; s.turnAt = Date.now(); }
-  if (s.turn >= s.players.length) s.turn = 0;
+  if (s.status === 'lobby' && s.host === p.id && s.players.length) s.host = s.players[0].id;
 }
 
-// A turn that ran out: draw a card for them (unless they already drew) and move on.
+// A turn that ran out: draw a card for them (unless they already drew) and pass.
 function ccTimeouts(s) {
+  if (s.status === 'play' && s.cur == null) { s.status = 'cancelled'; return true; } // a game saved by the old version
   let changed = false, guard = 0;
   while (s.status === 'play' && Date.now() - s.turnAt > CC_TURN_MS && guard++ < 20) {
-    const p = s.players[s.turn];
-    if (s.drew == null) ccDraw(s, p, 1);
+    const at = s.turnAt, p = s.players.find((x) => x.id === s.cur);
     p.idle = (p.idle || 0) + 1;
     changed = true;
-    if (p.idle >= CC_IDLE_KICK) { ccRemove(s, s.turn, `missed ${CC_IDLE_KICK} turns and is out`); continue; }
-    ccLog(s, `${p.name} ran out of time and drew a card.`);
-    const at = s.turnAt; ccNext(s); s.turnAt = Math.min(Date.now(), at + CC_TURN_MS); // catch up fairly if several ran out
+    if (p.idle >= CC_IDLE_KICK) { ccDrop(s, p.id, `missed ${CC_IDLE_KICK} turns and is out`); continue; }
+    const g = ccGame(s);
+    if (!g.hasDrawn) g.draw();
+    if (g.cardsToDraw === 0) g.pass();
+    ccSave(s, g, true);
+    s.turnAt = Math.min(Date.now(), at + CC_TURN_MS); // catch up fairly if several ran out
+    ccLog(s, `${p.name} ran out of time and drew a card.`, { t: 'timeout', who: p.id, k: 1 });
   }
   return changed;
+}
+
+// engine errors -> plain words
+function ccErr(e) {
+  const m = String((e && e.message) || e);
+  if (/does not match/.test(m)) return "That card doesn't match.";
+  if (/already drawn/.test(m)) return 'You already drew this turn. Play a card or pass.';
+  if (/must draw at least one/.test(m)) return 'Draw a card first.';
+  if (/does not have card/.test(m)) return "You don't have that card.";
+  if (/must draw \d+ cards/.test(m)) return m.replace(/^\S+ /, 'You ');
+  return 'That move is not allowed.';
 }
 
 // One player's move. Returns an error string, or '' when done.
@@ -127,68 +159,82 @@ function ccMove(s, me, op, b) {
   }
   if (s.status !== 'play') return 'The game is not running.';
   if (!p) return "You're watching this game, not playing.";
-  if (op === 'catch') {
-    const v = s.players.find((x) => x.id === s.uncalled);
-    if (!v || v.id === me.id) return 'Too late, nobody to catch.';
-    ccDraw(s, v, 2); s.uncalled = null;
-    ccLog(s, `${p.name} caught ${v.name} not calling last card: +2 cards for ${v.name}!`);
-    return '';
-  }
-  if (idx !== s.turn) return "It's not your turn.";
-  p.idle = 0;
-  if (s.uncalled && s.uncalled !== me.id) s.uncalled = null; // the window to catch someone closes when the next player moves
-  if (op === 'draw') {
-    if (s.drew != null) return 'You already drew. Play that card or pass.';
-    ccDraw(s, p, 1);
-    const c = p.hand[p.hand.length - 1];
-    if (c && ccCan(s, c)) { s.drew = c; ccLog(s, `${p.name} drew a card.`); }
-    else { ccLog(s, `${p.name} drew a card and passed.`); ccNext(s); }
-    return '';
-  }
-  if (op === 'pass') {
-    if (s.drew == null) return 'Draw a card first.';
-    ccLog(s, `${p.name} passed.`); ccNext(s);
-    return '';
-  }
-  if (op === 'play') {
-    const card = String(b.card || '');
-    const at = p.hand.indexOf(card);
-    if (at < 0) return "You don't have that card.";
-    if (s.drew != null && card !== s.drew) return 'After drawing you can only play the card you drew.';
-    if (!ccCan(s, card)) return "That card doesn't match.";
-    if (card[0] === 'W' && !CC_COLORS.includes(b.color)) return 'Pick a colour.';
-    p.hand.splice(at, 1);
-    s.pile.push(card); s.top = card; s.color = card[0] === 'W' ? b.color : card[0];
-    if (s.pile.length > 60) s.pile.splice(0, s.pile.length - 60);
-    ccLog(s, `${p.name} played ${ccLabel(card)}${card[0] === 'W' ? ' → ' + CC_NAMES[s.color] : ''}.`);
-    if (!p.hand.length) { ccFinish(s, p); return ''; }
-    if (p.hand.length === 1) {
-      if (b.call) ccLog(s, `${p.name}: LAST CARD! 🔥`);
-      else s.uncalled = p.id;
+  const g = ccGame(s), mine = g.getPlayer(String(me.id));
+  try {
+    if (op === 'uno') { // call LAST CARD (allowed with 1 or 2 cards, any time)
+      if (mine.hand.length > 2) return 'You can only call LAST CARD with 1 or 2 cards left.';
+      if (g.hasYelledUno(mine)) return '';
+      g.uno(mine); ccSave(s, g);
+      ccLog(s, `${p.name}: LAST CARD! 🔥`, { t: 'uno', who: p.id });
+      return '';
     }
-    const v = ccVal(card), n = s.players.length;
-    if (v === 'S') { ccLog(s, `${s.players[(((s.turn + s.dir) % n) + n) % n].name} is skipped.`); ccNext(s, 2); }
-    else if (v === 'R') { if (n === 2) ccNext(s, 2); else { s.dir = -s.dir; ccNext(s); } }
-    else if (v === 'D' || v === 'W4') {
-      const victim = s.players[(((s.turn + s.dir) % n) + n) % n], k = v === 'D' ? 2 : 4;
-      ccDraw(s, victim, k); ccLog(s, `${victim.name} draws ${k} and is skipped.`);
-      ccNext(s, 2);
-    } else ccNext(s);
-    return '';
-  }
+    if (op === 'catch') {
+      const target = g.players.find((x) => x.name === String(b.target)) || g.players.find((x) => x !== mine && x.hand.length === 1 && !g.hasYelledUno(x));
+      if (!target || target === mine || target.hand.length !== 1 || g.hasYelledUno(target)) return 'Too late, nobody to catch.';
+      const drew = g.catchUno(mine, target);
+      ccSave(s, g);
+      const ok = drew === target;
+      ccLog(s, ok ? `${p.name} caught ${ccWho(s, target.name)} not calling last card: +2 cards!` : `${p.name} called a catch that wasn't there: +2 cards for ${p.name}.`, { t: 'catch', by: p.id, who: Number(drew.name), ok, k: 2 });
+      return '';
+    }
+    if (g.currentPlayer !== mine) return "It's not your turn.";
+    p.idle = 0;
+    if (op === 'draw') {
+      g.draw();
+      const top = g.discardedCard;
+      if (!mine.hand.some((c) => c.matches(top))) { g.pass(); ccSave(s, g, true); ccLog(s, `${p.name} drew a card and passed.`, { t: 'draw', who: p.id, k: 1, passed: true }); }
+      else { ccSave(s, g); ccLog(s, `${p.name} drew a card.`, { t: 'draw', who: p.id, k: 1 }); }
+      return '';
+    }
+    if (op === 'pass') {
+      g.pass(); ccSave(s, g, true);
+      ccLog(s, `${p.name} passed.`, { t: 'pass', who: p.id });
+      return '';
+    }
+    if (op === 'play') {
+      const code = String(b.card || '');
+      if (!/^([rygb]([0-9]|[SRD])|W4?)$/.test(code)) return "You don't have that card.";
+      const want = ccCard(code);
+      const card = mine.hand.find((c) => c.value === want.value && (c.isWildCard() || c.color === want.color));
+      if (!card) return "You don't have that card.";
+      if (card.isWildCard()) {
+        if (!CC_COLORS.includes(b.color)) return 'Pick a colour.';
+        card.color = CC_C2E[b.color];
+      }
+      const called = !!b.call && mine.hand.length === 2 && !g.hasYelledUno(mine);
+      if (called) g.uno(mine);
+      const next = g.getNextPlayer(), n = g.players.length;
+      g.play(card);
+      ccSave(s, g, true);
+      ccLog(s, `${p.name} played ${ccLabel(code)}${card.isWildCard() ? ' → ' + CC_NAMES[s.color] : ''}.`, { t: 'play', by: p.id, card: code, color: s.color, left: mine.hand.length });
+      if (s.status !== 'play') return '';
+      if (called && mine.hand.length === 1) ccLog(s, `${p.name}: LAST CARD! 🔥`, { t: 'uno', who: p.id });
+      const v = ccVal(code);
+      const nid = Number(next.name);
+      if (v === 'S') ccLog(s, `${ccWho(s, nid)} is skipped.`, { t: 'skip', who: nid });
+      else if (v === 'R') ccLog(s, n === 2 ? `Reverse! ${ccWho(s, nid)} is skipped.` : 'The order is reversed.', { t: 'rev', who: n === 2 ? nid : null, dir: s.dir });
+      else if (v === 'D' || v === 'W4') ccLog(s, `${ccWho(s, nid)} draws ${v === 'D' ? 2 : 4} and is skipped.`, { t: 'hit', who: nid, k: v === 'D' ? 2 : 4 });
+      return '';
+    }
+  } catch (e) { return ccErr(e); }
   return 'Unknown move.';
 }
 
 // What one person sees: their own hand, everyone else's card count.
 function ccView(g, s, uid) {
-  const me = s.players.find((p) => p.id === uid);
+  const me = s.players.find((p) => p.id === uid), yell = s.yellers || {};
+  const playing = s.status === 'play';
   return {
     id: g.id, v: g.v, status: s.status, host: s.host, chat: g.chat_title || '',
-    players: s.players.map((p, i) => ({ id: p.id, name: p.name, n: (p.hand || []).length, turn: s.status === 'play' && i === s.turn })),
+    players: s.players.map((p) => ({ id: p.id, name: p.name, n: (p.hand || []).length, turn: playing && p.id === s.cur })),
     top: s.top || null, color: s.color || null, dir: s.dir || 1, deck: (s.deck || []).length,
-    hand: me ? me.hand : null, drew: me && s.status === 'play' && s.players[s.turn] && s.players[s.turn].id === uid ? s.drew : null,
-    uncalled: s.uncalled || null, log: s.log || [], winner: s.winner || null,
-    turnEndsAt: s.status === 'play' ? s.turnAt + CC_TURN_MS : null, now: Date.now(), me: uid, max: CC_MAX,
+    hand: me ? me.hand : null, drew: !!(me && playing && s.cur === uid && s.drawn),
+    yelled: !!(me && yell[String(uid)]),
+    uncalled: playing ? s.players.filter((p) => p.hand.length === 1 && !yell[String(p.id)]).map((p) => p.id) : [],
+    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null,
+    under: (s.pile || []).slice(-4, -1), // the cards just below the top, so the pile looks like a pile
+    pileN: (s.pile || []).length,
+    turnEndsAt: playing ? s.turnAt + CC_TURN_MS : null, now: Date.now(), me: uid, max: CC_MAX,
   };
 }
 
