@@ -900,17 +900,34 @@ export default {
         // ?s= searches this user's messages (any part of the text, any case); count is then the number of matches
         const sq = String(url.searchParams.get("s") || "").trim().toLowerCase().replace(/[%_\\]/g, "\\$&").slice(0, 80);
         const like = "%" + sq + "%";
+        const MODQ = "SELECT id, ch, at, until, kind, by, reason FROM mods WHERE uid = ? AND at >= ? AND at < ? ORDER BY at DESC LIMIT 200";
+        const modsIn = async (lo, hi) => (await db.prepare(MODQ).bind(uid, lo, hi).all().catch(() => ({ results: [] }))).results;
+        const atOf = async id => ((await db.prepare("SELECT at FROM msgs WHERE id = ?").bind(id).first()) || {}).at;
+        const jump = Number(url.searchParams.get("at")) || 0, after = Number(url.searchParams.get("after")) || 0;
+        if (jump && !sq) {   // jump to a point in time (a ban or timeout): 60 messages before it and 60 after, newest first
+          const older = (await db.prepare("SELECT id, ch, text, at, badges FROM msgs WHERE uid = ? AND at < ? ORDER BY id DESC LIMIT 60").bind(uid, jump).all()).results;
+          const newer = (await db.prepare("SELECT id, ch, text, at, badges FROM msgs WHERE uid = ? AND at >= ? ORDER BY id ASC LIMIT 60").bind(uid, jump).all()).results;
+          const lo = older.length === 60 ? older[older.length - 1].at : 0, hi = newer.length === 60 ? newer[newer.length - 1].at : 9e15;
+          return json({ ok: true, user, msgs: newer.reverse().concat(older), more: older.length === 60, newer: newer.length === 60, mods: await modsIn(lo, hi) });
+        }
+        if (after && !sq) {   // newer messages after a jump: 100 after this id, newest first
+          const rows = (await db.prepare("SELECT id, ch, text, at, badges FROM msgs WHERE uid = ? AND id > ? ORDER BY id ASC LIMIT 100").bind(uid, after).all()).results;
+          const lo = (await atOf(after)) || 0, hi = rows.length === 100 ? rows[rows.length - 1].at : 9e15;
+          return json({ ok: true, user, msgs: rows.reverse(), newer: rows.length === 100, mods: await modsIn(lo, hi) });
+        }
         const msgs = (await db.prepare("SELECT id, ch, text, at, badges FROM msgs WHERE uid = ? AND id < ? AND (? = '' OR lower(text) LIKE ? ESCAPE '\\') ORDER BY id DESC LIMIT 100").bind(uid, before || 9e15, sq, like).all()).results;
         const count = before ? undefined : (await db.prepare("SELECT COUNT(*) AS n FROM msgs WHERE uid = ? AND (? = '' OR lower(text) LIKE ? ESCAPE '\\')").bind(uid, sq, like).first()).n;
         // bans/timeouts in the same stretch of time as this page of messages (all of them on the last page); none while searching
         let mods = [];
         if (!sq) {
-          const hi = before ? ((await db.prepare("SELECT at FROM msgs WHERE id = ?").bind(before).first()) || {}).at || 9e15 : 9e15;
+          const hi = before ? (await atOf(before)) || 9e15 : 9e15;
           const lo = msgs.length === 100 ? msgs[msgs.length - 1].at : 0;
-          mods = (await db.prepare("SELECT id, ch, at, until, kind, by, reason FROM mods WHERE uid = ? AND at >= ? AND at < ? ORDER BY at DESC LIMIT 200").bind(uid, lo, hi).all().catch(() => ({ results: [] }))).results;
+          mods = await modsIn(lo, hi);
         }
         const modsNow = before ? undefined : (await db.prepare("SELECT ch, kind, until, at FROM mods WHERE id IN (SELECT MAX(id) FROM mods WHERE uid = ? AND kind != 'delete' GROUP BY ch)").bind(uid).all().catch(() => ({ results: [] }))).results;
-        return json({ ok: true, user, msgs, count, more: msgs.length === 100, mods, modsNow });
+        // every ban, timeout and lift for this person (newest first), for the mod history list
+        const history = before ? undefined : (await db.prepare("SELECT id, ch, at, until, kind, by, reason FROM mods WHERE uid = ? AND kind != 'delete' ORDER BY at DESC LIMIT 100").bind(uid).all().catch(() => ({ results: [] }))).results;
+        return json({ ok: true, user, msgs, count, more: msgs.length === 100, mods, modsNow, history });
       }
       const q = String(url.searchParams.get("q") || "").trim().replace(/^@/, "").toLowerCase().replace(/[%_\\]/g, "\\$&").slice(0, 40);
       const users = (await db.prepare("SELECT uid, name, pic, first, last, color FROM users WHERE (? = '' OR lower(name) LIKE ? ESCAPE '\\') AND last < ? ORDER BY last DESC LIMIT 50").bind(q, "%" + q + "%", before || 9e15).all()).results;
