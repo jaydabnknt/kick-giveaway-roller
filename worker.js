@@ -233,7 +233,8 @@ async function logChat(env, slug, ev) {
   const db = await chatDb(env); if (!db) return;
   const at = Date.parse(ev.created_at) || Date.now(), pic = /^https:\/\//.test(s.profile_picture || "") ? String(s.profile_picture) : "";
   const id = s.identity || {}, color = /^#[0-9a-f]{3,8}$/i.test(id.username_color || "") ? id.username_color : "";
-  const badges = (id.badges || []).map(b => String(b.type || b.text || "").toLowerCase().replace(/[^a-z_]/g, "")).filter(Boolean).slice(0, 6).join(",");
+  // "subscriber:5,moderator": the type, plus the count where Kick gives one (sub months, gifted subs) so the logs can show the right badge
+  const badges = (id.badges || []).map(b => { const t = String(b.type || b.text || "").toLowerCase().replace(/[^a-z_]/g, ""), n = Math.floor(Number(b.count)); return t && (n > 0 ? t + ":" + Math.min(n, 999999) : t); }).filter(Boolean).slice(0, 6).join(",");
   const q = [db.prepare("INSERT INTO msgs (uid, ch, text, at, badges) VALUES (?, ?, ?, ?, ?)").bind(uid, slug, text, at, badges)];
   // Kick sends no unban event. If someone types while their last ban (or timeout) in this channel is still on,
   // a mod must have lifted it: note that once. One indexed lookup per message, cheap in rows read.
