@@ -2361,10 +2361,13 @@ async function gtCommand(env, msg, ctx, cmd, args, s) {
       return gtSay(env, msg, `✅ ${on ? 'On' : 'Off'}.`);
     }
     case 'kicklinks': {
+      // Admins only, and quietly: anyone else gets no reply. The command and the reply both go away after 5 seconds.
+      const tidy = (ids) => { const p = new Promise((ok) => setTimeout(ok, 5000)).then(() => tg(env, 'deleteMessages', { chat_id: chatId, message_ids: ids })).catch(() => {}); if (ctx) ctx.waitUntil(p); };
+      if (!(await gtIsAdmin(env, msg, null))) { tidy([msg.message_id]); return; }
+      const say = async (html) => { const r = await gtSay(env, msg, html); tidy(r && r.ok ? [msg.message_id, r.result.message_id] : [msg.message_id]); };
       const a = String(args[0] || '').toLowerCase(), on = onOff(a);
       const now = () => `Kick links are <b>${s.kl_on ? 'on' : 'off'}</b> (${s.kl_mode === 'delete' ? 'the link is deleted and a card posted' : 'a card is posted as a reply'}).`;
-      if (on === null && a !== 'delete' && a !== 'reply') return gtSay(env, msg, now() + '\nUse <code>/kicklinks on</code>, <code>off</code>, <code>delete</code> or <code>reply</code>.');
-      if (!(await gtNeed(env, msg, null, 'admin'))) return;
+      if (on === null && a !== 'delete' && a !== 'reply') return say(now() + '\nUse <code>/kicklinks on</code>, <code>off</code>, <code>delete</code> or <code>reply</code>.');
       const patch = on !== null ? { kl_on: on } : { kl_on: 1, kl_mode: a };
       const s2 = await gtSave(env, chatId, patch);
       let warn = '';
@@ -2372,7 +2375,7 @@ async function gtCommand(env, msg, ctx, cmd, args, s) {
         const me = await tg(env, 'getChatMember', { chat_id: chatId, user_id: await gtBotId(env) });
         if (!(me.ok && me.result.status === 'administrator' && me.result.can_delete_messages)) warn = "\n⚠️ I can't delete messages here, so I'll reply under links instead. Make me an admin with <b>Delete messages</b>.";
       }
-      return gtSay(env, msg, '✅ ' + (s2.kl_on ? `Kick links are on: ${s2.kl_mode === 'delete' ? 'I delete the link and post a card instead' : 'I reply under links with a card'}.` : 'Kick links are off.') + warn);
+      return say('✅ ' + (s2.kl_on ? `Kick links are on: ${s2.kl_mode === 'delete' ? 'I delete the link and post a card instead' : 'I reply under links with a card'}.` : 'Kick links are off.') + warn);
     }
     case 'rules': {
       if (!s.rules) return gtSay(env, msg, 'This group has no rules set. Admins can add them with /setrules.');
