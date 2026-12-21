@@ -58,4 +58,10 @@ jobs:
           printf '%s' "$WS" | wrangler secret put WEBHOOK_SECRET
           sleep 15
           # registers the Telegram webhook, commands and the Open app button; prints the bot name and whether Kick works
-          curl -s "$URL/setup?secret=$WS" | head -c 2000; echo
+          # Telegram sometimes can't look up the address for a moment; try again until the webhook is set, or fail the run so it shows
+          for i in 1 2 3 4 5 6; do
+            OUT=$(curl -s "$URL/setup?secret=$WS"); echo "$OUT" | head -c 2000; echo
+            echo "$OUT" | grep -q '"webhook":{"ok":true' && exit 0
+            sleep 20
+          done
+          echo "::error::Telegram webhook not set after 6 tries"; exit 1
