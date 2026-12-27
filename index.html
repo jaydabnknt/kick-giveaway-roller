@@ -3459,6 +3459,15 @@ if (!OVERLAY) {
     if (streamer.slug && !$("channel").value.trim()) { $("channel").value = streamer.slug; S.channel = streamer.slug; save(); }
   }
 }
+// Anyone can log in with Kick (top right). Streamers with ToolBot in their chat get a streamer session above;
+// everyone else gets a viewer session (#as=): Settings, connected accounts and raffles.
+var viewer = { tok: "", name: "", pic: "" };
+if (!OVERLAY) {
+  try { viewer.tok = localStorage.getItem("kick-acct") || ""; Object.assign(viewer, JSON.parse(localStorage.getItem("kick-acct-info") || "{}"), { tok: viewer.tok }); } catch (e) {}
+  const hv = location.hash.match(/^#as=([\w-]+)/);
+  if (hv) { viewer = { tok: hv[1], name: "", pic: "" }; try { localStorage.setItem("kick-acct", hv[1]); } catch (e) {} history.replaceState(null, "", location.pathname + location.search); }
+}
+const saveViewer = () => { try { if (viewer.tok) { localStorage.setItem("kick-acct", viewer.tok); localStorage.setItem("kick-acct-info", JSON.stringify({ name: viewer.name, pic: viewer.pic })); } else { localStorage.removeItem("kick-acct"); localStorage.removeItem("kick-acct-info"); } } catch (e) {} };
 // The tools page is only for approved streamers (their channel has ToolBot, added with a key from Jay or an
 // approved request). Signed in, the channel box is locked to their own channel.
 const ON_TOOLS = !OVERLAY && !RAFFLE && !params.has("c") && !params.has("feedback") && !params.has("add") && !params.has("admin") && !params.has("settings") && !params.has("mod") && !params.has("log") && !params.has("verify") && (params.has("tools") || !!location.hash);
@@ -3505,30 +3514,42 @@ function renderAcct() {
   for (const top of document.querySelectorAll("header.top")) {
     let slot = top.querySelector(".acct");
     if (!slot) { slot = document.createElement("div"); slot.className = "acct"; top.append(slot); }
-    if (!streamer.tok) {
+    const who = streamer.tok ? streamer : viewer.tok ? { name: viewer.name, slug: viewer.name, pic: viewer.pic } : null;
+    if (!who) {
       const a = document.createElement("a"); a.className = "btn"; a.textContent = "Log in"; a.href = "#";
       a.addEventListener("click", e => { e.preventDefault(); location.href = loginUrl(); });
       slot.replaceChildren(a); continue;
     }
     const b = document.createElement("button"); b.type = "button"; b.className = "acct-btn";
-    b.setAttribute("aria-label", "Account menu for " + (streamer.name || streamer.slug)); b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", "false");
-    const initial = () => { b.replaceChildren((streamer.name || streamer.slug || "?").charAt(0).toUpperCase()); };
-    if (streamer.pic) { const img = document.createElement("img"); img.alt = ""; img.referrerPolicy = "no-referrer"; img.src = streamer.pic; img.onerror = initial; b.append(img); } else initial();
+    b.setAttribute("aria-label", "Account menu for " + (who.name || who.slug || "you")); b.setAttribute("aria-haspopup", "true"); b.setAttribute("aria-expanded", "false");
+    const initial = () => { b.replaceChildren((who.name || who.slug || "?").charAt(0).toUpperCase()); };
+    if (/^https:\/\//.test(who.pic || "")) { const img = document.createElement("img"); img.alt = ""; img.referrerPolicy = "no-referrer"; img.src = who.pic; img.onerror = initial; b.append(img); } else initial();
     b.addEventListener("click", e => { e.stopPropagation(); setAcctMenu(acctMenu.hidden || acctMenu.classList.contains("closing"), b); });
     slot.replaceChildren(b);
   }
-  $("acctName").textContent = streamer.name || streamer.slug || "";
+  $("acctName").textContent = streamer.tok ? streamer.name || streamer.slug || "" : viewer.name || "";
   $("acctCmds").href = "?c=" + encodeURIComponent(streamer.slug || "");
+  $("acctCmds").hidden = !streamer.tok;   // a viewer has no bot commands of their own
 }
 if (!OVERLAY) {
   document.addEventListener("click", e => { if (!acctMenu.hidden && !acctMenu.contains(e.target)) setAcctMenu(false); });
   document.addEventListener("keydown", e => { if (e.key === "Escape") setAcctMenu(false); });
   addEventListener("resize", () => setAcctMenu(false));
   $("acctOut").addEventListener("click", e => { e.preventDefault();
+    if (!streamer.tok && viewer.tok) {   // a viewer session
+      fetchWithTimeout(BOT_URL + "/acct", 10000, { method: "POST", headers: { authorization: "Bearer " + viewer.tok, "content-type": "application/json" }, body: JSON.stringify({ op: "logout" }) }).catch(() => {}).finally(() => {
+        viewer = { tok: "", name: "", pic: "" }; saveViewer(); location.reload(); });
+      return;
+    }
     fetchWithTimeout(BOT_URL + "/me", 10000, { method: "POST", headers: { authorization: "Bearer " + streamer.tok } }).catch(() => {}).finally(() => {
       streamer = { tok: "", slug: "" }; saveStreamer(); location.reload(); });
   });
   renderAcct(); applyGate();
+  if (!streamer.tok && viewer.tok) fetchWithTimeout(BOT_URL + "/acct", 10000, { headers: { authorization: "Bearer " + viewer.tok } }).then(async r => {
+    if (r.status === 401) { viewer = { tok: "", name: "", pic: "" }; saveViewer(); renderAcct(); return; }
+    const j = await r.json().catch(() => ({}));
+    if (j.ok) { viewer.name = j.kick || viewer.name; viewer.pic = j.pic || ""; saveViewer(); renderAcct(); }
+  }).catch(() => {});
   if (streamer.tok) fetchWithTimeout(BOT_URL + "/me", 10000, { headers: { authorization: "Bearer " + streamer.tok } }).then(async r => {
     if (r.status === 401) { streamer = { tok: "", slug: "" }; saveStreamer(); return; }
     const j = await r.json().catch(() => ({}));
@@ -3692,7 +3713,7 @@ if (params.has("settings") && !OVERLAY) {
 if (HOME) {
   if (streamer.tok) { $("homeAdd").hidden = true; $("homeTools").hidden = false; $("homeRoll").hidden = true; }
   if (params.get("err") === "banned") { $("homeErr").textContent = "This channel can't use ToolBot."; $("homeErr").hidden = false; history.replaceState(null, "", location.pathname); }
-  if (params.get("err") === "notadded") { $("homeErr").textContent = "You have to add the bot to your Kick chat first, then you can sign in."; $("homeErr").hidden = false; history.replaceState(null, "", location.pathname); }
+  if (params.get("err") === "notadded") history.replaceState(null, "", location.pathname);   // old links: logging in works for everyone now
 }
 const CHANPAGE = params.has("c") ? chanSlug(params.get("c")).replace(/_/g, "-") : params.has("add") ? "" : null;
 if (CHANPAGE !== null) {
