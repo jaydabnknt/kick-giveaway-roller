@@ -820,6 +820,7 @@ dialog.closing::backdrop { animation: kFadeOut .22s ease-in forwards; }
 .kchat .kline.kmod .kdel { text-decoration: line-through; opacity: .75; }
 .kchat .kline.kmod.kunban { border-left-color: var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); }
 .kchat .kline.kmod b { color: #fff; font-weight: 700; }
+#dbTgSeg button { flex: 1 1 0; }
 .log-hist { border: 1px solid var(--line, rgb(255 255 255 / .08)); border-radius: 4px; background: var(--panel-2); }
 .log-hist > summary { cursor: pointer; padding: 10px 12px; font-weight: 700; font-size: 14px; list-style: none; display: flex; align-items: center; gap: 8px; }
 .log-hist > summary::-webkit-details-marker { display: none; }
@@ -1242,7 +1243,17 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
     <div class="tabs" id="dbTabs" role="tablist">
       <button type="button" role="tab" data-t="kick" aria-selected="true">Kick</button>
       <button type="button" role="tab" data-t="gw" aria-selected="false">Telegram giveaways</button>
+      <button type="button" role="tab" data-t="tg" aria-selected="false">Telegram chats</button>
       <button type="button" role="tab" data-t="fb" aria-selected="false">Feedback</button>
+    </div>
+    <div id="dbTg" hidden style="display:grid;gap:18px">
+      <section class="cp-box">
+        <h3>Telegram chats <span class="badge" id="dbTgCount"></span></h3>
+        <p class="hint">Every group and channel @LiveToolBot is in, or was removed from. Tap one for its history.</p>
+        <input type="search" id="dbTgQ" placeholder="Find a group or channel" autocomplete="off" spellcheck="false">
+        <div class="seg" id="dbTgSeg" role="group" aria-label="Show" style="display:flex"><button type="button" data-f="in" aria-pressed="true">In it</button><button type="button" data-f="out" aria-pressed="false">Removed</button><button type="button" data-f="all" aria-pressed="false">All</button></div>
+        <div id="dbTgs" class="dash-list"></div>
+      </section>
     </div>
     <div id="dbFb" hidden style="display:grid;gap:18px">
       <section class="cp-box">
@@ -4309,15 +4320,58 @@ if (params.has("admin")) {
   $("dbGwMore").addEventListener("click", async () => { $("dbGwMore").disabled = true; await gwLoad(true); $("dbGwMore").disabled = false; });
   $("dbGwDlgClose").addEventListener("click", () => $("dbGwDlg").close());
   $("dbGwDlg").addEventListener("click", e => { if (e.target === $("dbGwDlg")) $("dbGwDlg").close(); });
+  // Telegram chats: every group/channel the Telegram bot is in or was in
+  let tgChats = [], tgFilter = "in";
+  const TG_IN = ["member", "administrator", "creator", "restricted"];
+  const tgType = t => t === "channel" ? "Channel" : t === "supergroup" ? "Supergroup" : t === "group" ? "Group" : "Chat";
+  const TG_EV = { added: "➕ Added", removed: "⛔ Removed", left: "🚪 Left", "made admin": "⭐ Made admin", "admin removed": "Admin rights taken away", kicked: "⛔ Removed" };
+  function tgDraw() {
+    const q = $("dbTgQ").value.trim().toLowerCase();
+    const list = tgChats.filter(c => (tgFilter === "all" || (tgFilter === "in") === TG_IN.includes(c.status)) && (!q || (c.title + " " + (c.username || "") + " " + c.chat_id).toLowerCase().includes(q)));
+    const nIn = tgChats.filter(c => TG_IN.includes(c.status)).length;
+    $("dbTgCount").textContent = nIn + " in · " + (tgChats.length - nIn) + " removed";
+    $("dbTgs").replaceChildren(...(list.length ? list.map(c => {
+      const isIn = TG_IN.includes(c.status);
+      const sub = [tgType(c.type), c.members ? c.members.toLocaleString() + (c.type === "channel" ? " subscribers" : " members") : "",
+        c.added_by_name ? "added by " + c.added_by_name : "", c.added_at ? "added " + gwWhen(c.added_at) : "",
+        isIn ? (c.last_seen ? "last activity " + ago(c.last_seen) : "") : c.left_at ? "removed " + gwWhen(c.left_at) + " (" + ago(c.left_at) + ")" : "",
+        c.alerts ? c.alerts + (c.alerts === 1 ? " live alert" : " live alerts") : ""].filter(Boolean).join(" · ");
+      const btns = [btn("History", () => tgHistory(c))];
+      if (c.username) { const a = document.createElement("a"); a.className = "btn"; a.href = "https://t.me/" + encodeURIComponent(c.username); a.target = "_blank"; a.rel = "noopener"; a.textContent = "Open"; btns.unshift(a); }
+      const d = item(c.title || String(c.chat_id), sub, btns);
+      const tag = document.createElement("span"); tag.className = "gw-tag " + (isIn ? "live" : "gone");
+      tag.textContent = isIn ? (c.status === "administrator" ? "In it · admin" : "In it") : "Removed";
+      d.querySelector(".main b").append(tag);
+      if (c.username) { const u = document.createElement("span"); u.textContent = "@" + c.username + " · id " + c.chat_id; d.querySelector(".main").append(u); }
+      else { const u = document.createElement("span"); u.textContent = "Private · id " + c.chat_id; d.querySelector(".main").append(u); }
+      return d;
+    }) : [empty(tgChats.length ? "Nothing matches." : "No chats logged yet.")]));
+  }
+  async function tgLoad() {
+    $("dbTgs").replaceChildren(empty("Loading…"));
+    try { const j = await api("tgchats"); tgChats = j.chats || []; tgDraw(); }
+    catch (e) { if (e.message !== "signin") $("dbTgs").replaceChildren(empty("Couldn't load: " + e.message)); }
+  }
+  async function tgHistory(c) {
+    $("dbGwDlgTitle").textContent = c.title || String(c.chat_id);
+    $("dbGwPeople").replaceChildren(empty("Loading…")); $("dbGwDlg").showModal();
+    try {
+      const j = await api("tgchat?id=" + c.chat_id);
+      $("dbGwPeople").replaceChildren(...(j.events.length ? j.events.map(e => item((TG_EV[e.event] || e.event) + (e.by_name ? " by " + e.by_name : ""), gwWhen(e.at) + " (" + ago(e.at) + ")", [])) : [empty("No history yet: ToolBot was already here before the log started.")]));
+    } catch (e) { if (e.message !== "signin") $("dbGwPeople").replaceChildren(empty("Couldn't load: " + e.message)); }
+  }
+  $("dbTgQ").addEventListener("input", tgDraw);
+  document.querySelectorAll("#dbTgSeg button").forEach(b => b.addEventListener("click", () => { tgFilter = b.dataset.f; document.querySelectorAll("#dbTgSeg button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); tgDraw(); }));
   const dbTab = t => {
     document.querySelectorAll("#dbTabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.t === t)));
-    $("dbKick").hidden = t !== "kick"; $("dbGw").hidden = t !== "gw"; $("dbFb").hidden = t !== "fb";
+    $("dbKick").hidden = t !== "kick"; $("dbGw").hidden = t !== "gw"; $("dbFb").hidden = t !== "fb"; $("dbTg").hidden = t !== "tg";
+    if (t === "tg") tgLoad();
     try { localStorage.setItem(TAB_LS, t); } catch (e) {}
     if (t === "gw") { gwLoad(); rafLoad(); }   // fresh every time the tab is opened
     if (t === "fb") fbLoad();
   };
   document.querySelectorAll("#dbTabs button").forEach(b => b.addEventListener("click", () => dbTab(b.dataset.t)));
-  let tab0 = "kick"; try { const t = localStorage.getItem(TAB_LS); tab0 = ["gw", "fb"].includes(t) ? t : "kick"; } catch (e) {}
+  let tab0 = "kick"; try { const t = localStorage.getItem(TAB_LS); tab0 = ["gw", "fb", "tg"].includes(t) ? t : "kick"; } catch (e) {}
   $("dbLogout").addEventListener("click", async () => { try { await api("logout", {}); } catch (e) {} try { localStorage.removeItem(SESS_LS); } catch (e) {} sess = ""; showLogin(); });
   if (!sess) showLogin();
   else api("state").then(d => { render(d); dbTab(tab0); }).catch(e => { if (e.message !== "signin") showLogin("Couldn't reach ToolBot right now."); });
