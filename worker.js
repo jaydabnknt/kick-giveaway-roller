@@ -1142,6 +1142,17 @@ export default {
           return json({ ok: true, gws, more: results.length === 50 });
         } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
       }
+      if (op === "tgchats" || op === "tgchat") {   // every Telegram group and channel the Telegram bot is in or was in (owner's dashboard only)
+        if (!env.TGDB) return json({ ok: false, error: "The Telegram bot's database isn't connected." }, 500);
+        try {
+          if (op === "tgchat") {
+            const { results } = await env.TGDB.prepare("SELECT at, event, by_name FROM chat_events WHERE chat_id=? ORDER BY id DESC LIMIT 200").bind(Number(url.searchParams.get("id")) || 0).all();
+            return json({ ok: true, events: results });
+          }
+          const { results } = await env.TGDB.prepare("SELECT l.*, (SELECT COUNT(*) FROM subs s WHERE s.chat_id = l.chat_id) AS alerts FROM chat_log l ORDER BY (l.status IN ('member','administrator','creator','restricted')) DESC, COALESCE(l.last_seen, l.added_at, l.left_at, 0) DESC LIMIT 1000").all();
+          return json({ ok: true, chats: results });
+        } catch (e) { return json({ ok: false, error: /no such table/.test(String(e.message)) ? "The chat log starts after the next Telegram bot deploy." : String(e.message || e).slice(0, 200) }, 500); }
+      }
       const mods = (await env.STORE.get("modaccess", "json")) || [];
       if (op === "raffles" || op === "raffle") {   // raffle log for the dashboard, with everyone who entered
         if (!env.TGDB) return json({ ok: false, error: "The raffle log isn't connected." }, 500);
