@@ -41,6 +41,10 @@ const SCHEMA = [
   'CREATE INDEX IF NOT EXISTS raffles_open ON raffles (done, ends_at)',
   // Color Clash card games (/clash): the whole game is one JSON state; v goes up with every change
   'CREATE TABLE IF NOT EXISTS kick_seen (slug TEXT PRIMARY KEY, live_at INTEGER, started INTEGER)',
+  // every group and channel ToolBot is in or was in (never deleted), and what happened in each
+  'CREATE TABLE IF NOT EXISTS chat_log (chat_id INTEGER PRIMARY KEY, type TEXT, title TEXT, username TEXT, status TEXT, members INTEGER, added_by INTEGER, added_by_name TEXT, added_at INTEGER, left_at INTEGER, last_seen INTEGER)',
+  'CREATE TABLE IF NOT EXISTS chat_events (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, at INTEGER, event TEXT, by_id INTEGER, by_name TEXT)',
+  'CREATE INDEX IF NOT EXISTS chat_events_chat ON chat_events (chat_id, id)',
   'CREATE TABLE IF NOT EXISTS cc_games (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id INTEGER, thread_id INTEGER, msg_id INTEGER, host_id INTEGER, status TEXT, state TEXT, v INTEGER DEFAULT 0, created INTEGER, updated INTEGER, chat_title TEXT, by_name TEXT)',
   'CREATE INDEX IF NOT EXISTS cc_chat ON cc_games (chat_id, status)',
   'CREATE TABLE IF NOT EXISTS connects (token TEXT PRIMARY KEY, tg_id INTEGER, tg_name TEXT, tg_user TEXT, tg_ok INTEGER DEFAULT 0, kick_id INTEGER, kick_name TEXT, created INTEGER, done INTEGER DEFAULT 0)',
@@ -105,6 +109,7 @@ export default {
         return new Response('wrong secret', { status: 403 });
       }
       await ensureSchema(env);
+      const logged = await clBackfill(env).catch((e) => 'error: ' + e.message);
       const me = await tg(env, 'getMe', {});
       if (me.ok) await kvSet(env, 'bot_username', me.result.username);
       const webhook = await tg(env, 'setWebhook', {
@@ -160,7 +165,7 @@ export default {
       let kick = 'ok';
       try { await kickToken(env, true); } catch (e) { kick = String(e.message || e); }
       const okOrWhy = (r) => (r.ok ? 'ok' : r.description);
-      return Response.json({ bot: me.ok ? '@' + me.result.username : me, webhook, kick, app: menu.ok ? appUrl : menu,
+      return Response.json({ bot: me.ok ? '@' + me.result.username : me, webhook, kick, chatsLogged: logged, app: menu.ok ? appUrl : menu,
         commands: { set: Object.fromEntries(Object.entries(cmdSet).map(([k, r]) => [k, okOrWhy(r)])), before: cmdsBefore, after: cmdsAfter } },
         { headers: { 'content-type': 'application/json' } });
     }
@@ -884,7 +889,9 @@ async function gwTick(env, windowMs) {
 
 async function handleUpdate(u, env, ctx) {
   await ensureSchema(env);
-  if (u.my_chat_member) return onMembership(u.my_chat_member, env);
+  if (u.my_chat_member) { await clMembership(env, u.my_chat_member).catch((e) => console.error('chat log', e)); return onMembership(u.my_chat_member, env); }
+  const seenChat = (u.message || u.channel_post || {}).chat;
+  if (seenChat && seenChat.type !== 'private') clSeen(env, seenChat, ctx);
   // giveaway Join buttons work for everyone in the group, not only people with access to the bot
   if (u.callback_query && String(u.callback_query.data || '').startsWith('gwj:')) return gwJoin(env, u.callback_query, ctx);
   // group tools buttons (remove warning, rules) work for group admins and members, not only people with access
@@ -1053,6 +1060,61 @@ async function accessScreen(env, note = '') {
   };
 }
 
+/* ---------------- Chat log: every group and channel ToolBot is added to ---------------- */
+const clName = (u) => (u ? [u.first_name, u.last_name].filter(Boolean).join(' ') + (u.username ? ' (@' + u.username + ')' : '') : '');
+async function clMembers(env, id) { const r = await tg(env, 'getChatMemberCount', { chat_id: id }); return r.ok && typeof r.result === 'number' ? r.result : null; }
+// added, removed, made admin, admin taken away: one row per chat (kept after it leaves) plus an event line
+async function clMembership(env, m) {
+  const c = m.chat; if (c.type === 'private') return;
+  const st = m.new_chat_member.status, old = m.old_chat_member.status, now = Date.now(), inNow = st === 'member' || st === 'administrator';
+  const wasIn = old === 'member' || old === 'administrator' || old === 'restricted';
+  const event = inNow && !wasIn ? 'added' : !inNow && wasIn ? (st === 'kicked' ? 'removed' : 'left') : st === 'administrator' && old !== 'administrator' ? 'made admin' : old === 'administrator' && st !== 'administrator' ? 'admin removed' : st;
+  const members = inNow ? await clMembers(env, c.id) : null;
+  const by = m.from || {};
+  await env.DB.batch([
+    db(env, `INSERT INTO chat_log (chat_id, type, title, username, status, members, added_by, added_by_name, added_at, left_at, last_seen) VALUES (?,?,?,?,?,?,?,?,?,?,?)
+      ON CONFLICT(chat_id) DO UPDATE SET type=excluded.type, title=excluded.title, username=excluded.username, status=excluded.status, members=COALESCE(excluded.members, chat_log.members),
+      added_by=CASE WHEN ?12 THEN excluded.added_by ELSE chat_log.added_by END, added_by_name=CASE WHEN ?12 THEN excluded.added_by_name ELSE chat_log.added_by_name END,
+      added_at=CASE WHEN ?12 THEN excluded.added_at ELSE chat_log.added_at END, left_at=excluded.left_at, last_seen=excluded.last_seen`,
+      c.id, c.type, c.title || '', c.username || null, st, members, by.id || null, clName(by), now, inNow ? null : now, now, event === 'added' ? 1 : 0),
+    db(env, 'INSERT INTO chat_events (chat_id, at, event, by_id, by_name) VALUES (?,?,?,?,?)', c.id, now, event, by.id || null, clName(by)),
+  ]);
+}
+// a message or post in a chat: note when ToolBot last saw activity there (at most every 6 hours per chat, so it costs almost no writes)
+const clSeenAt = new Map();
+function clSeen(env, c, ctx) {
+  const now = Date.now();
+  if (now - (clSeenAt.get(c.id) || 0) < 6 * 3600e3) return;
+  clSeenAt.set(c.id, now);
+  const p = db(env, `INSERT INTO chat_log (chat_id, type, title, username, status, last_seen, added_at) VALUES (?,?,?,?,'member',?,NULL)
+    ON CONFLICT(chat_id) DO UPDATE SET type=excluded.type, title=excluded.title, username=excluded.username, last_seen=excluded.last_seen,
+    status=CASE WHEN chat_log.status IN ('left','kicked') THEN 'member' ELSE chat_log.status END, left_at=CASE WHEN chat_log.status IN ('left','kicked') THEN NULL ELSE chat_log.left_at END
+    WHERE chat_log.last_seen IS NULL OR chat_log.last_seen < ?`, c.id, c.type, c.title || '', c.username || null, now, now - 6 * 3600e3).run().catch(() => {});
+  if (ctx) ctx.waitUntil(p);
+}
+// fill the log with chats ToolBot was in before the log existed (run by /setup): only ones not logged yet, checked with Telegram
+async function clBackfill(env) {
+  const ids = new Set();
+  for (const t of ['chats', 'gset', 'subs', 'gws', 'raffles', 'cc_games', 'notes', 'filters', 'warns', 'topics']) {
+    const { results } = await env.DB.prepare(`SELECT DISTINCT chat_id FROM ${t} WHERE chat_id < 0 AND chat_id NOT IN (SELECT chat_id FROM chat_log) LIMIT 300`).all().catch(() => ({ results: [] }));
+    for (const r of results) ids.add(r.chat_id);
+  }
+  const me = await tg(env, 'getMe', {}), botId = me.ok && me.result.id; let n = 0;
+  for (const id of [...ids].slice(0, 150)) {
+    const c = await tg(env, 'getChat', { chat_id: id });
+    const mem = botId && await tg(env, 'getChatMember', { chat_id: id, user_id: botId });
+    const st = !c.ok ? 'left' : (mem && mem.ok ? mem.result.status : 'member');
+    const added = (await db(env, 'SELECT added_by FROM chats WHERE chat_id=?', id).first().catch(() => null)) || {};
+    const who = added.added_by ? await db(env, 'SELECT username, name FROM tgusers WHERE user_id=?', added.added_by).first().catch(() => null) : null;
+    await db(env, 'INSERT OR IGNORE INTO chat_log (chat_id, type, title, username, status, members, added_by, added_by_name, added_at, left_at, last_seen) VALUES (?,?,?,?,?,?,?,?,NULL,?,NULL)',
+      id, c.ok ? c.result.type : null, c.ok ? c.result.title || '' : '(gone)', c.ok ? c.result.username || null : null, st,
+      c.ok && (st === 'member' || st === 'administrator') ? await clMembers(env, id) : null, added.added_by || null,
+      who ? (who.name || '') + (who.username ? ' (@' + who.username + ')' : '') : null, c.ok && (st === 'member' || st === 'administrator') ? null : Date.now()).run();
+    n++;
+  }
+  return n;
+}
+
 async function onMembership(m, env) {
   const chat = m.chat;
   if (chat.type === 'private') return;
@@ -1126,6 +1188,8 @@ async function onMessage(msg, env, ctx) {
       db(env, 'UPDATE OR IGNORE chats SET chat_id=? WHERE chat_id=?', msg.migrate_to_chat_id, msg.chat.id),
       db(env, 'UPDATE OR IGNORE subs SET chat_id=? WHERE chat_id=?', msg.migrate_to_chat_id, msg.chat.id),
       db(env, 'UPDATE OR IGNORE topics SET chat_id=? WHERE chat_id=?', msg.migrate_to_chat_id, msg.chat.id),
+      db(env, "UPDATE OR IGNORE chat_log SET chat_id=?, type='supergroup' WHERE chat_id=?", msg.migrate_to_chat_id, msg.chat.id),
+      db(env, 'UPDATE chat_events SET chat_id=? WHERE chat_id=?', msg.migrate_to_chat_id, msg.chat.id),
     ]);
     return;
   }
@@ -2029,9 +2093,18 @@ async function gtPunish(env, chatId, userId, kind, secs) {
   const until = secs ? Math.floor(Date.now() / 1000) + secs : 0;
   if (kind === 'ban' || kind === 'tban') return tg(env, 'banChatMember', { chat_id: chatId, user_id: userId, ...(until ? { until_date: until } : {}) });
   if (kind === 'kick') {
-    const r = await tg(env, 'banChatMember', { chat_id: chatId, user_id: userId });
-    if (r.ok) await tg(env, 'unbanChatMember', { chat_id: chatId, user_id: userId, only_if_banned: true });
-    return r;
+    // Remove them with a ban that runs out by itself in a minute (so a kick can never stay a ban), then lift it now and check it's gone.
+    const r = await tg(env, 'banChatMember', { chat_id: chatId, user_id: userId, until_date: Math.floor(Date.now() / 1000) + 60 });
+    if (!r.ok) return r;
+    for (let i = 0; i < 3; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 1500 * i));
+      const un = await tg(env, 'unbanChatMember', { chat_id: chatId, user_id: userId, only_if_banned: true });
+      if (!un.ok) { console.error('kick: unban failed', chatId, userId, un.description); continue; }
+      const m = await tg(env, 'getChatMember', { chat_id: chatId, user_id: userId });
+      if (!(m.ok && m.result.status === 'kicked')) return r;
+      console.error('kick: still banned after unban', chatId, userId);
+    }
+    return { ...r, stillBanned: true };
   }
   if (kind === 'mute' || kind === 'tmute') return tg(env, 'restrictChatMember', { chat_id: chatId, user_id: userId, permissions: GT_NO_PERMS, use_independent_chat_permissions: true, ...(until ? { until_date: until } : {}) });
   if (kind === 'unban') return tg(env, 'unbanChatMember', { chat_id: chatId, user_id: userId, only_if_banned: true });
@@ -2071,7 +2144,8 @@ async function gtModCmd(env, msg, cmd, args) {
   if (del) await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.reply_to_message.message_id });
   if (quiet) return tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id });
   const reason = rest.join(' ').trim();
-  await gtSay(env, msg, `${gtTag(u)} has been ${GT_DONE[base]}${secs ? ' for ' + gtDur(secs) : ''}.${reason ? '\nReason: ' + esc(reason.slice(0, 300)) : ''}`);
+  await gtSay(env, msg, `${gtTag(u)} has been ${GT_DONE[base]}${secs ? ' for ' + gtDur(secs) : ''}.${reason ? '\nReason: ' + esc(reason.slice(0, 300)) : ''}`
+    + (r.stillBanned ? '\n⚠️ Telegram didn\'t let me lift the ban right away. It runs out by itself within a minute, then they can join again.' : ''));
 }
 
 async function gtWarn(env, msg, u, reason, { quiet, del, auto } = {}) {

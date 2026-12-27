@@ -284,9 +284,18 @@ async function gtPunish(env, chatId, userId, kind, secs) {
   const until = secs ? Math.floor(Date.now() / 1000) + secs : 0;
   if (kind === 'ban' || kind === 'tban') return tg(env, 'banChatMember', { chat_id: chatId, user_id: userId, ...(until ? { until_date: until } : {}) });
   if (kind === 'kick') {
-    const r = await tg(env, 'banChatMember', { chat_id: chatId, user_id: userId });
-    if (r.ok) await tg(env, 'unbanChatMember', { chat_id: chatId, user_id: userId, only_if_banned: true });
-    return r;
+    // Remove them with a ban that runs out by itself in a minute (so a kick can never stay a ban), then lift it now and check it's gone.
+    const r = await tg(env, 'banChatMember', { chat_id: chatId, user_id: userId, until_date: Math.floor(Date.now() / 1000) + 60 });
+    if (!r.ok) return r;
+    for (let i = 0; i < 3; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 1500 * i));
+      const un = await tg(env, 'unbanChatMember', { chat_id: chatId, user_id: userId, only_if_banned: true });
+      if (!un.ok) { console.error('kick: unban failed', chatId, userId, un.description); continue; }
+      const m = await tg(env, 'getChatMember', { chat_id: chatId, user_id: userId });
+      if (!(m.ok && m.result.status === 'kicked')) return r;
+      console.error('kick: still banned after unban', chatId, userId);
+    }
+    return { ...r, stillBanned: true };
   }
   if (kind === 'mute' || kind === 'tmute') return tg(env, 'restrictChatMember', { chat_id: chatId, user_id: userId, permissions: GT_NO_PERMS, use_independent_chat_permissions: true, ...(until ? { until_date: until } : {}) });
   if (kind === 'unban') return tg(env, 'unbanChatMember', { chat_id: chatId, user_id: userId, only_if_banned: true });
@@ -326,7 +335,8 @@ async function gtModCmd(env, msg, cmd, args) {
   if (del) await tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.reply_to_message.message_id });
   if (quiet) return tg(env, 'deleteMessage', { chat_id: msg.chat.id, message_id: msg.message_id });
   const reason = rest.join(' ').trim();
-  await gtSay(env, msg, `${gtTag(u)} has been ${GT_DONE[base]}${secs ? ' for ' + gtDur(secs) : ''}.${reason ? '\nReason: ' + esc(reason.slice(0, 300)) : ''}`);
+  await gtSay(env, msg, `${gtTag(u)} has been ${GT_DONE[base]}${secs ? ' for ' + gtDur(secs) : ''}.${reason ? '\nReason: ' + esc(reason.slice(0, 300)) : ''}`
+    + (r.stillBanned ? '\n⚠️ Telegram didn\'t let me lift the ban right away. It runs out by itself within a minute, then they can join again.' : ''));
 }
 
 async function gtWarn(env, msg, u, reason, { quiet, del, auto } = {}) {
