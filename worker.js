@@ -666,7 +666,7 @@ export default {
       // Anyone can add the bot now (no keys or approval); Kick tells us whose channel it is at the callback.
       const state = (acct ? "v" : mod ? "m" : streamer ? "s" : admin ? "d" : "a") + randomString(24), verifier = randomString(32);
       const challenge = b64url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
-      const back = /^\?(tools|admin|add|c=[a-z0-9_-]{0,40})?$/.test(url.searchParams.get("back") || "") ? url.searchParams.get("back") : "?tools";
+      const back = /^\?(tools|admin|add|settings|feedback|c=[a-z0-9_-]{0,40})?$/.test(url.searchParams.get("back") || "") ? url.searchParams.get("back") : "?tools";
       const raffle = acct && /^[A-Za-z0-9]{6,20}$/.test(url.searchParams.get("r") || "") ? url.searchParams.get("r") : "";   // signing in to enter a raffle
       await env.STORE.put("oauth:" + state, JSON.stringify({ v: verifier, key, ch, back, ...(raffle ? { r: raffle } : {}) }), { expirationTtl: 600 });
       const u = new URL("https://id.kick.com/oauth/authorize");
@@ -692,11 +692,12 @@ export default {
         await env.STORE.put("ss:" + sess, JSON.stringify({ uid: Number(uid), slug, name: name || slug, pic: /^https:\/\//.test(pic) ? pic : "" }), { expirationTtl: 30 * 86400 });
         return Response.redirect(env.SITE_URL + back + "#ss=" + sess + "&ch=" + encodeURIComponent(slug), 302);
       };
-      if (state.startsWith("v")) {   // a viewer's sign-in for Settings > Connections
+      const viewerIn = async (where) => {   // a viewer session: Settings, connected accounts, raffles (no streamer tools)
         const sess = randomString(32);
         await env.STORE.put("as:" + sess, JSON.stringify({ uid: Number(uid), name, pic: /^https:\/\//.test(pic) ? pic : "" }), { expirationTtl: 30 * 86400 });
-        return Response.redirect(env.SITE_URL + (st.r ? "raffle/" + st.r : "?settings") + "#as=" + sess, 302);
-      }
+        return Response.redirect(env.SITE_URL + where + "#as=" + sess, 302);
+      };
+      if (state.startsWith("v")) return viewerIn(st.r ? "raffle/" + st.r : "?settings");   // a viewer's sign-in for Settings > Connections
       if (state.startsWith("k")) {   // /connect from Telegram: note which Kick account this is
         const r = await env.TGDB.prepare("UPDATE connects SET kick_id=?, kick_name=? WHERE token=? AND done=0 AND created>?")
           .bind(Number(uid), name, String(st.t || ""), Date.now() - CONNECT_TTL_MS).run().catch(() => null);
@@ -713,8 +714,8 @@ export default {
       if (state.startsWith("s")) {   // sign in: only works once the bot is in your chat
         const ch = await fetch("https://api.kick.com/public/v1/channels?broadcaster_user_id=" + uid, { headers: { accept: "application/json", authorization: "Bearer " + tok.access } }).then(r => r.json()).catch(() => ({}));
         const slug = normSlug((ch.data && ch.data[0] && ch.data[0].slug) || name);
-        if (await isBanned(env, slug)) return Response.redirect(env.SITE_URL + "?err=banned", 302);
-        if (!(await isEnabled(env, slug))) return Response.redirect(env.SITE_URL + "?err=notadded", 302);
+        // anyone can log in: without ToolBot in their chat (or a channel that can't use it) they get a viewer session, on the page they were on
+        if ((await isBanned(env, slug)) || !(await isEnabled(env, slug))) return viewerIn(st.back && st.back !== "?tools" && st.back !== "?admin" ? st.back : "");
         return signIn(slug, st.back === undefined ? "?tools" : st.back);
       }
       if (state.startsWith("d")) {   // dashboard sign-in: only the home channel's owner gets in
