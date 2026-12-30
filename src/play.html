@@ -96,6 +96,9 @@
   .pile { position: relative; width: 96px; height: 140px; }
   .pile > .cc { position: absolute; left: 0; top: 0; }
   .pile .under { filter: brightness(.7); }
+  .stackpill { position: absolute; right: -18px; top: -14px; z-index: 30; padding: 3px 9px; border-radius: 999px; background: #ffc933; color: #191b1f; font-weight: 900; font-size: 18px; box-shadow: 0 0 0 3px rgba(25,27,31,.9), 0 0 22px rgba(255,201,51,.7); animation: stackPulse 1s ease-in-out infinite; }
+  @keyframes stackPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
+  @media (prefers-reduced-motion: reduce) { .stackpill { animation: none; } }
   .colorlbl { position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .14em; color: var(--amb); white-space: nowrap; transition: color .6s; }
   .deckbtn { position: relative; background: none; padding: 0; width: 96px; height: 140px; }
   .deckbtn .stack { position: absolute; inset: 0; }
@@ -277,7 +280,7 @@
   const back = () => h('div', { class: 'back' }, h('b', { text: 'TOOLBOT' }));
   const mini = c => { const w = c[0] === 'W', v = w ? c : c.slice(1); return h('span', { class: 'mc ' + (w ? 'w' : c[0]), text: { S: '⊘', R: '⇄', D: '+2', W: '✦', W4: '+4' }[v] || v }); };
   const val = c => (c[0] === 'W' ? c : c.slice(1));
-  const canPlay = c => !!S && (c[0] === 'W' || c[0] === S.color || (!!S.top && val(c) === val(S.top)));
+  const canPlay = c => !!S && (S.stack ? val(c) === 'D' : (c[0] === 'W' || c[0] === S.color || (!!S.top && val(c) === val(S.top))));   // a +2 stack: only a +2 answers it
   // every card on the pile gets its own fixed little tilt, so the pile looks thrown, not stacked
   const tilt = i => ({ r: ((i * 47) % 23) - 11, x: ((i * 31) % 11) - 5, y: ((i * 17) % 9) - 4 });
   const place = (el, i) => { const t = tilt(i); el.style.transform = `translate(${t.x}px,${t.y}px) rotate(${t.r}deg)`; return el; };
@@ -501,6 +504,16 @@
         if (e.who) { const c = chipOf(e.who); if (c) { const q = mid(c); stamp({ x: Math.min(Math.max(q.x, 70), innerWidth - 70), y: q.y + 34 }, '⊘ SKIP', '#ff4d4d'); } }
         haptic('medium'); await wait(T(900)); break;
       }
+      case 'stack': {   // a +2 answered with a +2: the total grows and moves on
+        feedAdd(e);
+        const c = chipOf(e.who), q = c ? mid(c) : p;
+        ring(p, '#ffc933', 120); burst(p, ['#ffc933', '#ff4d4d', '#ffffff'], 18 + e.k * 2, 90 + e.k * 6);
+        shake(app, Math.min(4 + e.k, 14), 450); haptic('heavy');
+        pop({ x: p.x, y: p.y - 10 }, '+' + e.k, { color: '#ffc933', size: Math.min(80 + e.k * 6, 150), dur: 1100, rot: -8 });
+        if (c) { shake(c, 8, 600); stamp({ x: Math.min(Math.max(q.x, 90), innerWidth - 90), y: q.y + 50 }, e.who === S.me ? `+2 OR DRAW ${e.k}` : `STACK +${e.k}`, '#ffc933'); }
+        if (e.who === S.me) flash();
+        await wait(T(1100)); break;
+      }
       case 'hit': {
         feedAdd(e);
         const to = spot(e.who), big = e.k === 4;
@@ -626,6 +639,7 @@
       h('div', { class: 'box' }, h('h2', null, 'How to play'), h('ul', { class: 'rules' },
         h('li', { text: 'Match the top card by colour or by number/symbol.' }),
         h('li', { text: '⊘ skips the next player, ⇄ reverses the order, +2 makes the next player draw 2 and miss their turn.' }),
+        h('li', { text: '+2s stack: hit with a +2, answer with your own +2 and the next player owes 4, then 6, and so on. Whoever has no +2 draws the whole pile and misses their turn.' }),
         h('li', { text: '✦ Wild lets you pick the colour. +4 also makes the next player draw 4.' }),
         h('li', { text: "Can't play? Tap the deck to draw. If something fits after that, play it, or pass." }),
         h('li', { text: "Down to 1 or 2 cards? Tap LAST CARD. If you're on 1 card without calling it, anyone can catch you for +2." }),
@@ -651,15 +665,16 @@
     const timer = h('div', { class: 'timer' }, h('i', { id: 'tbar' }));
     const status = h('div', { class: 'status' + (mine ? ' mine' : '') }, h('span', { text:
       S.status === 'done' ? (S.winner ? `🏆 ${S.winner.id === S.me ? 'You win!' : S.winner.name + ' wins!'}` : 'Game over')
-        : mine ? (S.drew ? 'Play a card, or pass' : 'Your turn!') : turnP ? `${turnP.name}'s turn` : '' }));
+        : mine ? (S.stack ? `+${S.stack} on you! Play a +2 or draw ${S.stack}` : S.drew ? 'Play a card, or pass' : 'Your turn!') : turnP ? `${turnP.name}'s turn` : '' }));
     const pile = h('div', { class: 'pile', id: 'pile' });
     const under = S.under || [];
     under.forEach((c, k) => { const el = place(card(c.split(':')[0], true), (S.pileN || 1) - under.length + k); el.classList.add('under'); pile.append(el); });
     if (S.top) { const el = place(card(S.top, true), S.pileN || 1); el.classList.add('top'); pile.append(el); }
     pile.append(h('span', { class: 'colorlbl', text: S.color ? '● ' + NAMES[S.color] : '' }));
+    if (S.stack) pile.append(h('span', { class: 'stackpill', text: '+' + S.stack }));
     const canDraw = mine && !S.drew;
     const deck = h('button', { class: 'deckbtn' + (canDraw ? ' can' : ''), id: 'deck', disabled: !canDraw, onclick: () => act('draw'), 'aria-label': 'Draw a card' },
-      h('div', { class: 'stack' }, back(), back(), back()), h('span', { class: 'count', text: S.deck + ' left' }));
+      h('div', { class: 'stack' }, back(), back(), back()), h('span', { class: 'count', text: mine && S.stack ? 'Draw ' + S.stack : S.deck + ' left' }));
     const svg = `<svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="116"/><path d="M120 -4 l10 8 -10 8z"/><path d="M120 228 l-10 8 10 8z"/></svg>`;
     const dir = h('div', { class: 'dir' + (S.dir < 0 ? ' rev' : '') }); dir.innerHTML = svg;
     const tbl = h('div', { class: 'table' }, h('div', { class: 'amb' }), dir, deck, pile);
@@ -680,7 +695,7 @@
         el.style.setProperty('--fy', Math.min(14, off * off * .9).toFixed(1) + 'px');
         el.style.zIndex = i;
         if (ok) el.addEventListener('click', () => tapCard(c, el));
-        else if (mine) el.addEventListener('click', () => { haptic('err'); shake(el, 5, 300); toast("That card doesn't match."); });
+        else if (mine) el.addEventListener('click', () => { haptic('err'); shake(el, 5, 300); toast(S.stack ? `Only a +2 stops it. Or tap the deck to draw ${S.stack}.` : "That card doesn't match."); });
         hand.append(el);
       });
       prevHand = S.hand.slice();

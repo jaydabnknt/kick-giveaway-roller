@@ -1,7 +1,8 @@
 /* ---------------- Color Clash: a card game played in a Mini App, started with /clash in a group ----------------
    The group gets a post with a Play link (t.me/<bot>/clash?startapp=g<id>). That link opens the game straight from
    the group, no bot chat needed. It needs the "clash" Mini App made once in BotFather (/newapp).
-   Rules (from the uno-engine library, see below): match the top card's colour or symbol. Skip, Reverse, +2, Wild (pick a colour), Wild +4. Call "Last card!"
+   Rules (from the uno-engine library, see below): match the top card's colour or symbol. Skip, Reverse, +2, Wild (pick a colour), Wild +4.
+   +2s stack (the engine's CumulativeDrawTwo house rule): answer a +2 with a +2 and the next player owes 4, and so on; drawing pays it all and loses the turn. Call "Last card!"
    when you're down to one, or anyone can catch you and you draw 2. First to empty their hand wins.
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
@@ -41,10 +42,11 @@ function ccName(u) { return ([u.first_name, u.last_name].filter(Boolean).join(' 
 function ccLog(s, text, ev) { s.seq = (s.seq || 0) + 1; s.log.push({ n: s.seq, text, ...(ev || {}) }); if (s.log.length > 30) s.log.shift(); }
 const ccWho = (s, id) => (s.players.find((p) => String(p.id) === String(id)) || { name: 'Someone' }).name;
 
+const ccRules = () => [CC_ENGINE.CumulativeDrawTwo];   // +2 stacking
 // saved JSON -> engine game. Player names inside the engine are Telegram ids (they must be unique).
 function ccGame(s) {
   const E = CC_ENGINE;
-  const g = new E.Game(s.players.map((p) => String(p.id)));
+  const g = new E.Game(s.players.map((p) => String(p.id)), ccRules());
   g._players = s.players.map((p) => { const x = new E.Player(String(p.id)); x.hand = p.hand.map((c) => ccCard(c)); return x; });
   g.drawPile.shuffle.cards = s.deck.map((c) => ccCard(c));
   g.drawPile.shuffle.length = s.deck.length;
@@ -53,6 +55,7 @@ function ccGame(s) {
   g._currentPlayer = g._players.find((x) => x.name === String(s.cur)) || g._players[0];
   g.drawn = !!s.drawn;
   g.yellers = { ...(s.yellers || {}) };
+  g._cardsToDraw = s.stack || 0; g.stackValue = s.stack ? CC_V2E.D : undefined;   // a +2 stack waiting to be answered or drawn
   return g;
 }
 // engine game -> saved JSON (players keep the engine's seating order, which flips on Reverse)
@@ -66,13 +69,14 @@ function ccSave(s, g, newTurn) {
   s.dir = g.playingDirection === CC_ENGINE.GameDirection.COUNTER_CLOCKWISE ? -1 : 1;
   s.yellers = Object.fromEntries(Object.entries(g.yellers).filter(([, v]) => v));
   s.drawn = g.hasDrawn;
+  s.stack = g.cardsToDraw || 0;
   const cur = Number(g.currentPlayer.name);
   if (newTurn || cur !== s.cur) { s.cur = cur; s.turnAt = Date.now(); }
   if (g.winner) ccFinish(s, byId[g.winner.name]);
 }
 
 function ccStart(s) {
-  const g = new CC_ENGINE.Game(s.players.map((p) => String(p.id)));
+  const g = new CC_ENGINE.Game(s.players.map((p) => String(p.id)), ccRules());
   s.log = []; s.winner = null; s.cur = null; s.status = 'play'; s.startedAt = Date.now();
   for (const p of s.players) p.idle = 0;
   ccSave(s, g, true);
@@ -88,7 +92,7 @@ function ccDrop(s, id, why) {
   const g = ccGame(s), x = g.getPlayer(String(id));
   if (!x) return;
   const wasTurn = g.currentPlayer === x;
-  if (wasTurn) g.goToNextPlayer(true);
+  if (wasTurn) { g._cardsToDraw = 0; g.stackValue = undefined; g.goToNextPlayer(true); }   // a +2 stack they owed goes away with them
   g._players.splice(g._players.indexOf(x), 1);
   g.drawPile.shuffle.putOnBottomOfDeck(x.hand);
   delete g.yellers[x.name];
@@ -113,12 +117,12 @@ function ccTimeouts(s) {
     p.idle = (p.idle || 0) + 1;
     changed = true;
     if (p.idle >= CC_IDLE_KICK) { ccDrop(s, p.id, `missed ${CC_IDLE_KICK} turns and is out`); continue; }
-    const g = ccGame(s);
-    if (!g.hasDrawn) g.draw();
-    if (g.cardsToDraw === 0) g.pass();
+    const g = ccGame(s), owed = g.cardsToDraw;
+    if (owed) g.draw();   // a +2 stack: they take all of it, and the turn moves on
+    else { if (!g.hasDrawn) g.draw(); g.pass(); }
     ccSave(s, g, true);
     s.turnAt = Math.min(Date.now(), at + CC_TURN_MS); // catch up fairly if several ran out
-    ccLog(s, `${p.name} ran out of time and drew a card.`, { t: 'timeout', who: p.id, k: 1 });
+    ccLog(s, owed ? `${p.name} ran out of time and drew ${owed} cards.` : `${p.name} ran out of time and drew a card.`, { t: 'timeout', who: p.id, k: owed || 1 });
   }
   return changed;
 }
@@ -130,6 +134,8 @@ function ccErr(e) {
   if (/already drawn/.test(m)) return 'You already drew this turn. Play a card or pass.';
   if (/must draw at least one/.test(m)) return 'Draw a card first.';
   if (/does not have card/.test(m)) return "You don't have that card.";
+  const st = /must draw (\d+) cards or stack/.exec(m);
+  if (st) return `Play a +2, or tap the deck to draw ${st[1]}.`;
   if (/must draw \d+ cards/.test(m)) return m.replace(/^\S+ /, 'You ');
   return 'That move is not allowed.';
 }
@@ -180,6 +186,12 @@ function ccMove(s, me, op, b) {
     if (g.currentPlayer !== mine) return "It's not your turn.";
     p.idle = 0;
     if (op === 'draw') {
+      const owed = g.cardsToDraw;
+      if (owed) {   // pay a +2 stack: draw all of it, turn over
+        g.draw(); ccSave(s, g, true);
+        ccLog(s, `${p.name} drew ${owed} cards from the +2 stack.`, { t: 'hit', who: p.id, k: owed });
+        return '';
+      }
       g.draw();
       const top = g.discardedCard;
       if (!mine.hand.some((c) => c.matches(top))) { g.pass(); ccSave(s, g, true); ccLog(s, `${p.name} drew a card and passed.`, { t: 'draw', who: p.id, k: 1, passed: true }); }
@@ -213,6 +225,7 @@ function ccMove(s, me, op, b) {
       const nid = Number(next.name);
       if (v === 'S') ccLog(s, `${ccWho(s, nid)} is skipped.`, { t: 'skip', who: nid });
       else if (v === 'R') ccLog(s, n === 2 ? `Reverse! ${ccWho(s, nid)} is skipped.` : 'The order is reversed.', { t: 'rev', who: n === 2 ? nid : null, dir: s.dir });
+      else if (v === 'D' && s.stack) ccLog(s, `+${s.stack}! ${ccWho(s, nid)} must play a +2 or draw ${s.stack}.`, { t: 'stack', who: nid, k: s.stack });
       else if (v === 'D' || v === 'W4') ccLog(s, `${ccWho(s, nid)} draws ${v === 'D' ? 2 : 4} and is skipped.`, { t: 'hit', who: nid, k: v === 'D' ? 2 : 4 });
       return '';
     }
@@ -228,6 +241,7 @@ function ccView(g, s, uid) {
     id: g.id, v: g.v, status: s.status, host: s.host, chat: g.chat_title || '',
     players: s.players.map((p) => ({ id: p.id, name: p.name, n: (p.hand || []).length, turn: playing && p.id === s.cur })),
     top: s.top || null, color: s.color || null, dir: s.dir || 1, deck: (s.deck || []).length,
+    stack: playing ? s.stack || 0 : 0,
     hand: me ? me.hand : null, drew: !!(me && playing && s.cur === uid && s.drawn),
     yelled: !!(me && yell[String(uid)]),
     uncalled: playing ? s.players.filter((p) => p.hand.length === 1 && !yell[String(p.id)]).map((p) => p.id) : [],
