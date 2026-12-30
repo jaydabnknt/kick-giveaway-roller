@@ -2,14 +2,17 @@
    The group gets a post with a Play link (t.me/<bot>/clash?startapp=g<id>). That link opens the game straight from
    the group, no bot chat needed. It needs the "clash" Mini App made once in BotFather (/newapp).
    Rules (from the uno-engine library, see below): match the top card's colour or symbol. Skip, Reverse, +2, Wild (pick a colour), Wild +4.
-   +2s stack (the engine's CumulativeDrawTwo house rule): answer a +2 with a +2 and the next player owes 4, and so on; drawing pays it all and loses the turn. Call "Last card!"
+   +2s stack (the engine's CumulativeDrawTwo house rule): answer a +2 with a +2 and the next player owes 4, and so on; drawing pays it all and loses the turn.
+   Wild +4 challenge: a +4 is only fair when you hold no card of the current colour. The next player can take the 4, or challenge:
+   a bluff makes the player of the +4 draw 4 instead (the challenger plays on); a fair +4 makes the challenger draw 6 and miss the turn.
+   Group admins switch these on/off and set the turn length in the app's Group tools (gset: cc_stack, cc_challenge, cc_turn).
+   A game takes the group's settings when it starts (s.rules), so changing them never changes a game already running. Call "Last card!"
    when you're down to one, or anyone can catch you and you draw 2. First to empty their hand wins.
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
 
 const CC_APP = 'clash';                       // the Mini App's short name in BotFather
 const CC_COLORS = ['r', 'y', 'g', 'b'];       // red, yellow, green, blue
-const CC_TURN_MS = 45 * 1000;                 // a turn left this long is played for you (draw, then pass)
 const CC_IDLE_KICK = 3;                       // missing this many turns in a row takes you out of the game
 const CC_MAX = 10;                            // the engine allows 2 to 10 players
 const CC_LOBBY_MS = 60 * 60 * 1000;           // a game nobody starts closes after an hour
@@ -42,11 +45,15 @@ function ccName(u) { return ([u.first_name, u.last_name].filter(Boolean).join(' 
 function ccLog(s, text, ev) { s.seq = (s.seq || 0) + 1; s.log.push({ n: s.seq, text, ...(ev || {}) }); if (s.log.length > 30) s.log.shift(); }
 const ccWho = (s, id) => (s.players.find((p) => String(p.id) === String(id)) || { name: 'Someone' }).name;
 
-const ccRules = () => [CC_ENGINE.CumulativeDrawTwo];   // +2 stacking
+// The rules a game is played with. Games from before these settings existed keep what they had: +2 stacking, no challenge, 45s.
+const ccR = (s) => ({ stack: 1, challenge: 0, turn: 45, ...(s.rules || {}) });
+const ccTurnMs = (s) => ccR(s).turn * 1000;
+const ccRulesFrom = (gs) => ({ stack: gs.cc_stack ? 1 : 0, challenge: gs.cc_challenge ? 1 : 0, turn: gs.cc_turn });
+const ccRules = (s) => (ccR(s).stack ? [CC_ENGINE.CumulativeDrawTwo] : []);   // +2 stacking
 // saved JSON -> engine game. Player names inside the engine are Telegram ids (they must be unique).
 function ccGame(s) {
   const E = CC_ENGINE;
-  const g = new E.Game(s.players.map((p) => String(p.id)), ccRules());
+  const g = new E.Game(s.players.map((p) => String(p.id)), ccRules(s));
   g._players = s.players.map((p) => { const x = new E.Player(String(p.id)); x.hand = p.hand.map((c) => ccCard(c)); return x; });
   g.drawPile.shuffle.cards = s.deck.map((c) => ccCard(c));
   g.drawPile.shuffle.length = s.deck.length;
@@ -55,7 +62,8 @@ function ccGame(s) {
   g._currentPlayer = g._players.find((x) => x.name === String(s.cur)) || g._players[0];
   g.drawn = !!s.drawn;
   g.yellers = { ...(s.yellers || {}) };
-  g._cardsToDraw = s.stack || 0; g.stackValue = s.stack ? CC_V2E.D : undefined;   // a +2 stack waiting to be answered or drawn
+  // cards owed: a +2 stack waiting to be answered, or a Wild +4 waiting to be taken or challenged (s.w4)
+  g._cardsToDraw = s.stack || 0; g.stackValue = s.stack ? (s.w4 ? CC_V2E.W4 : CC_V2E.D) : undefined;
   return g;
 }
 // engine game -> saved JSON (players keep the engine's seating order, which flips on Reverse)
@@ -76,7 +84,7 @@ function ccSave(s, g, newTurn) {
 }
 
 function ccStart(s) {
-  const g = new CC_ENGINE.Game(s.players.map((p) => String(p.id)), ccRules());
+  const g = new CC_ENGINE.Game(s.players.map((p) => String(p.id)), ccRules(s));
   s.log = []; s.winner = null; s.cur = null; s.status = 'play'; s.startedAt = Date.now();
   for (const p of s.players) p.idle = 0;
   ccSave(s, g, true);
@@ -92,7 +100,8 @@ function ccDrop(s, id, why) {
   const g = ccGame(s), x = g.getPlayer(String(id));
   if (!x) return;
   const wasTurn = g.currentPlayer === x;
-  if (wasTurn) { g._cardsToDraw = 0; g.stackValue = undefined; g.goToNextPlayer(true); }   // a +2 stack they owed goes away with them
+  if (wasTurn) { g._cardsToDraw = 0; g.stackValue = undefined; s.w4 = null; g.goToNextPlayer(true); }   // cards they owed go away with them
+  else if (s.w4 && String(s.w4.by) === String(id)) { g._cardsToDraw = 0; g.stackValue = undefined; s.w4 = null; } // the +4 can't be challenged any more: let it go
   g._players.splice(g._players.indexOf(x), 1);
   g.drawPile.shuffle.putOnBottomOfDeck(x.hand);
   delete g.yellers[x.name];
@@ -112,16 +121,16 @@ function ccRemove(s, idx, why) {
 function ccTimeouts(s) {
   if (s.status === 'play' && s.cur == null) { s.status = 'cancelled'; return true; } // a game saved by the old version
   let changed = false, guard = 0;
-  while (s.status === 'play' && Date.now() - s.turnAt > CC_TURN_MS && guard++ < 20) {
+  while (s.status === 'play' && Date.now() - s.turnAt > ccTurnMs(s) && guard++ < 20) {
     const at = s.turnAt, p = s.players.find((x) => x.id === s.cur);
     p.idle = (p.idle || 0) + 1;
     changed = true;
     if (p.idle >= CC_IDLE_KICK) { ccDrop(s, p.id, `missed ${CC_IDLE_KICK} turns and is out`); continue; }
     const g = ccGame(s), owed = g.cardsToDraw;
-    if (owed) g.draw();   // a +2 stack: they take all of it, and the turn moves on
+    if (owed) { g.draw(); s.w4 = null; }   // a +2 stack or a +4: they take all of it, and the turn moves on
     else { if (!g.hasDrawn) g.draw(); g.pass(); }
     ccSave(s, g, true);
-    s.turnAt = Math.min(Date.now(), at + CC_TURN_MS); // catch up fairly if several ran out
+    s.turnAt = Math.min(Date.now(), at + ccTurnMs(s)); // catch up fairly if several ran out
     ccLog(s, owed ? `${p.name} ran out of time and drew ${owed} cards.` : `${p.name} ran out of time and drew a card.`, { t: 'timeout', who: p.id, k: owed || 1 });
   }
   return changed;
@@ -186,10 +195,10 @@ function ccMove(s, me, op, b) {
     if (g.currentPlayer !== mine) return "It's not your turn.";
     p.idle = 0;
     if (op === 'draw') {
-      const owed = g.cardsToDraw;
-      if (owed) {   // pay a +2 stack: draw all of it, turn over
-        g.draw(); ccSave(s, g, true);
-        ccLog(s, `${p.name} drew ${owed} cards from the +2 stack.`, { t: 'hit', who: p.id, k: owed });
+      const owed = g.cardsToDraw, w4 = s.w4;
+      if (owed) {   // pay a +2 stack or take a +4: draw all of it, turn over
+        g.draw(); s.w4 = null; ccSave(s, g, true);
+        ccLog(s, w4 ? `${p.name} took the 4 cards.` : `${p.name} drew ${owed} cards from the +2 stack.`, { t: 'hit', who: p.id, k: owed });
         return '';
       }
       g.draw();
@@ -198,6 +207,22 @@ function ccMove(s, me, op, b) {
       else { ccSave(s, g); ccLog(s, `${p.name} drew a card.`, { t: 'draw', who: p.id, k: 1 }); }
       return '';
     }
+    if (op === 'challenge') {   // say the +4 was a bluff
+      const w4 = s.w4;
+      if (!w4) return 'There is no Wild +4 to challenge.';
+      const by = g.getPlayer(String(w4.by)), byName = ccWho(s, w4.by), col = CC_NAMES[w4.color] || 'that colour';
+      s.w4 = null; g._cardsToDraw = 0; g.stackValue = undefined;
+      if (w4.bluff && by) {   // caught: they draw 4, the challenger plays on
+        g.draw(by, 4, { silent: true }); delete g.yellers[by.name];
+        ccSave(s, g);
+        ccLog(s, `${p.name} challenged the +4 and was right: ${byName} had a ${col} card. ${byName} draws 4, ${p.name} plays on.`, { t: 'challenge', by: p.id, who: w4.by, ok: true, k: 4 });
+      } else {                // it was fair: the challenger draws 6 and misses the turn
+        g._cardsToDraw = 6; g.draw(); ccSave(s, g, true);
+        ccLog(s, `${p.name} challenged, but ${byName}'s +4 was fair (no ${col} card). ${p.name} draws 6 and is skipped.`, { t: 'challenge', by: p.id, who: p.id, ok: false, k: 6 });
+      }
+      return '';
+    }
+    if (s.w4) return 'Take the 4 cards or challenge first.';
     if (op === 'pass') {
       g.pass(); ccSave(s, g, true);
       ccLog(s, `${p.name} passed.`, { t: 'pass', who: p.id });
@@ -213,6 +238,10 @@ function ccMove(s, me, op, b) {
         if (!CC_COLORS.includes(b.color)) return 'Pick a colour.';
         card.color = CC_C2E[b.color];
       }
+      // Wild +4 with the challenge rule: it waits for the next player instead of hitting at once. Was it a bluff?
+      // (fair only when you hold no card of the current colour; other wilds don't count)
+      const w4c = card.value === CC_V2E.W4 && ccR(s).challenge ? { by: p.id, color: s.color, bluff: mine.hand.some((c) => c !== card && !c.isWildCard() && CC_E2C[c.color] === s.color) } : null;
+      if (w4c) g.enableStacking(CC_V2E.W4);
       const called = !!b.call && mine.hand.length === 2 && !g.hasYelledUno(mine);
       if (called) g.uno(mine);
       const next = g.getNextPlayer(), n = g.players.length;
@@ -223,6 +252,7 @@ function ccMove(s, me, op, b) {
       if (called && mine.hand.length === 1) ccLog(s, `${p.name}: LAST CARD! 🔥`, { t: 'uno', who: p.id });
       const v = ccVal(code);
       const nid = Number(next.name);
+      if (w4c) { s.w4 = w4c; ccLog(s, `${ccWho(s, nid)}: take 4, or challenge?`, { t: 'w4', who: nid, by: p.id, k: 4, color: w4c.color }); return ''; }
       if (v === 'S') ccLog(s, `${ccWho(s, nid)} is skipped.`, { t: 'skip', who: nid });
       else if (v === 'R') ccLog(s, n === 2 ? `Reverse! ${ccWho(s, nid)} is skipped.` : 'The order is reversed.', { t: 'rev', who: n === 2 ? nid : null, dir: s.dir });
       else if (v === 'D' && s.stack) ccLog(s, `+${s.stack}! ${ccWho(s, nid)} must play a +2 or draw ${s.stack}.`, { t: 'stack', who: nid, k: s.stack });
@@ -242,13 +272,15 @@ function ccView(g, s, uid) {
     players: s.players.map((p) => ({ id: p.id, name: p.name, n: (p.hand || []).length, turn: playing && p.id === s.cur })),
     top: s.top || null, color: s.color || null, dir: s.dir || 1, deck: (s.deck || []).length,
     stack: playing ? s.stack || 0 : 0,
+    w4: playing && s.w4 ? { by: s.w4.by, color: s.w4.color } : null,   // never send whether it was a bluff
+    rules: ccR(s),
     hand: me ? me.hand : null, drew: !!(me && playing && s.cur === uid && s.drawn),
     yelled: !!(me && yell[String(uid)]),
     uncalled: playing ? s.players.filter((p) => p.hand.length === 1 && !yell[String(p.id)]).map((p) => p.id) : [],
     log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null,
     under: (s.pile || []).slice(-4, -1), // the cards just below the top, so the pile looks like a pile
     pileN: (s.pile || []).length,
-    turnEndsAt: playing ? s.turnAt + CC_TURN_MS : null, now: Date.now(), me: uid, max: CC_MAX,
+    turnEndsAt: playing ? s.turnAt + ccTurnMs(s) : null, now: Date.now(), me: uid, max: CC_MAX,
   };
 }
 
@@ -278,7 +310,7 @@ async function ccStartCmd(env, msg) {
   const open = await db(env, "SELECT id FROM cc_games WHERE chat_id=? AND status IN ('lobby','play') AND updated > ? ORDER BY id DESC LIMIT 1", chatId, Date.now() - 2 * 3600000).first();
   if (open) return say('There is already a game here. Tap below to join or watch it.', { inline_keyboard: [[{ text: '🃏 Open the game', url: await ccLink(env, open.id) }]] });
   const now = Date.now(), byName = gwWho(msg.from);
-  const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [] };
+  const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(await gtSettings(env, chatId)) };
   const ins = await db(env, 'INSERT INTO cc_games (chat_id, thread_id, host_id, status, state, v, created, updated, chat_title, by_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
     chatId, where.message_thread_id || null, msg.from.id, 'lobby', JSON.stringify(s), 1, now, now, msg.chat.title || '', byName).run();
   const g = { id: ins.meta.last_row_id, chat_id: chatId, by_name: byName };
@@ -303,7 +335,12 @@ async function ccApi(req, env, ctx) {
     if (!g) return json({ error: "This game doesn't exist anymore." }, 404);
     const s = JSON.parse(g.state);
     const before = s.status, beforePlayers = s.players.map((p) => p.id).join(',');
-    let changed = ccTimeouts(s), err = '';
+    let rulesNew = false;
+    if (s.status === 'lobby') { // the group's current game settings (admins can change them until the game starts)
+      const r = ccRulesFrom(await gtSettings(env, g.chat_id));
+      if (JSON.stringify(r) !== JSON.stringify(s.rules)) { s.rules = r; rulesNew = true; }
+    }
+    let changed = ccTimeouts(s) || rulesNew, err = '';
     if (s.status === 'lobby' && Date.now() - g.created > CC_LOBBY_MS) { s.status = 'cancelled'; changed = true; }
     if (op !== 'state') { err = ccMove(s, me, op, b); if (!err) changed = true; }
     if (!changed) {

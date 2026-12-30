@@ -588,6 +588,13 @@
           segmented(['Delete it, post the card', 'Keep it, reply under it'], st.kl_mode === 'reply' ? 1 : 0, function (i) { save({ kl_mode: i ? 'reply' : 'delete' }); }),
           toggleRow('Show the stream preview image', 'Only when the channel is live', st.kl_thumb, function (on) { save({ kl_thumb: on ? 1 : 0 }); }),
           d.rights.indexOf('can_delete_messages') < 0 ? h('div', { class: 'warn', text: "⚠️ I don't have the Delete messages right here, so I'll reply under links instead of deleting them." }) : null),
+        sec('Color Clash'),
+        card(
+          note('Rules for <code>/clash</code> games in this group. A game uses the rules it started with.'),
+          toggleRow('+2 stacking', 'Answer a +2 with a +2, and the next player owes 4, then 6…', st.cc_stack, function (on) { save({ cc_stack: on ? 1 : 0 }, on ? '🟢 +2 stacking is on' : '⚫ +2 stacking is off'); }),
+          toggleRow('Wild +4 challenge', 'Challenge a +4 played while holding the current colour', st.cc_challenge, function (on) { save({ cc_challenge: on ? 1 : 0 }, on ? '🟢 +4 challenge is on' : '⚫ +4 challenge is off'); }),
+          h('div', { class: 'seglabel', text: 'Time per turn' }),
+          segmented(['20s', '30s', '45s', '60s', '90s'], Math.max(0, [20, 30, 45, 60, 90].indexOf(st.cc_turn)), function (i) { save({ cc_turn: [20, 30, 45, 60, 90][i] }, '⏱ Turns are ' + [20, 30, 45, 60, 90][i] + ' seconds'); })),
         sec('Notes'),
         listCard(d.notes, function (n) { return '#' + n.name + (n.kind !== 'text' ? ' (' + n.kind.replace('_', ' ') + ')' : ''); },
           function (n) { return api('groupDel', { chatId: chatId, kind: 'note', name: n.name }); }),

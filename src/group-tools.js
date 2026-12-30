@@ -103,7 +103,9 @@ const GT_DEFAULTS = {
   welcome_on: 0, welcome: '', goodbye_on: 0, goodbye: '', clean_welcome: 0, last_welcome: 0, clean_service: 0,
   rules: '', locks: [], bl: [], bl_mode: 'delete', bl_time: 0, reports: 1,
   kl_on: 0, kl_mode: 'delete', kl_thumb: 1, // Kick links: off until an admin turns them on
+  cc_stack: 1, cc_challenge: 1, cc_turn: 45,  // Color Clash: +2 stacking, Wild +4 challenge, seconds per turn
 };
+const CC_TURNS = [20, 30, 45, 60, 90];
 
 // What /lock can block. Each test gets the message; admins and approved users are never affected.
 const GT_LOCKS = {
@@ -923,6 +925,7 @@ const GT_EDITABLE = {
   bl_mode: (v) => GT_BL_ACTIONS.includes(v), bl_time: (v) => Number.isInteger(v) && v >= 0 && v <= 366 * 86400,
   off: (v) => Array.isArray(v) && v.every((n) => GT_INFO[n] && !GT_ALWAYS_ON.has(n)),
   kl_on: (v) => v === 0 || v === 1, kl_mode: (v) => v === 'delete' || v === 'reply', kl_thumb: (v) => v === 0 || v === 1,
+  cc_stack: (v) => v === 0 || v === 1, cc_challenge: (v) => v === 0 || v === 1, cc_turn: (v) => CC_TURNS.includes(v),
 };
 async function gtApi(env, uid, body) {
   const chatId = Number(body.chatId);
