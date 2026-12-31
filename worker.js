@@ -56,6 +56,7 @@ const SCHEMA = [
 
 // Columns added in later versions (added to existing databases automatically)
 const NEW_COLUMNS = [
+  'ALTER TABLE bananas ADD COLUMN who TEXT', // the receiver's name, for the owner's list
   'ALTER TABLE subs ADD COLUMN preview INTEGER DEFAULT 1',
   'ALTER TABLE subs ADD COLUMN offline_edit INTEGER DEFAULT 0',
   'ALTER TABLE subs ADD COLUMN offline_tpl TEXT',
@@ -616,6 +617,30 @@ const bnPayGame = (env, id) => db(env, `INSERT OR IGNORE INTO bananas (ref, tg_i
 async function bnCollect(env, tgId, kickId) { // just connected: hand over what was waiting; returns how much
   const { results } = await db(env, 'UPDATE bananas SET kick_id=? WHERE tg_id=? AND kick_id IS NULL RETURNING amt', kickId, tgId).all();
   return results.reduce((a, r) => a + r.amt, 0);
+}
+// "/sendbananas 5" as a reply, or "/sendbananas @name 5": only the bot's owner. Everyone else gets no answer at all.
+const BN_MAX = 10000 * 1000; // a typo guard: at most 10,000 at once
+function bnAmount(v) { // "0.5" or "0,5" -> thousandths, 0 if it isn't a usable amount
+  const t = String(v || '').replace(',', '.');
+  const n = /^\d{1,6}(\.\d{1,3})?$/.test(t) ? Math.round(Number(t) * 1000) : 0;
+  return n > 0 && n <= BN_MAX ? n : 0;
+}
+async function bnSend(env, msg) {
+  if (!msg.from || msg.from.id !== (await ownerId(env))) return;
+  const say = (text) => tg(env, 'sendMessage', { chat_id: msg.chat.id, ...(msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}), parse_mode: 'HTML', text,
+    reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+  const args = (msg.text || '').trim().split(/\s+/).slice(1), amt = bnAmount(args[args.length - 1]);
+  const t = await gtTarget(env, msg, args);
+  if (t && t.missing) return say(`I don't know who ${esc(t.missing)} is yet. Reply to one of their messages with <code>/sendbananas 5</code> instead.`);
+  if (!amt || !t || !t.user) return say('Reply to someone with <code>/sendbananas 5</code>, or write <code>/sendbananas @name 5</code>. From 0.001 to 10000.');
+  const u = t.user;
+  if (u.chan || u.is_bot) return say('Bananas can only go to a person.');
+  const name = u.username ? '@' + u.username : [u.first_name, u.last_name].filter(Boolean).join(' ') || String(u.id);
+  // the ref is this message, so Telegram delivering it twice can't pay twice
+  const w = await db(env, `INSERT OR IGNORE INTO bananas (ref, tg_id, kick_id, amt, why, at, who)
+    VALUES (?, ?, (SELECT kick_id FROM connects WHERE tg_id=? AND done=1 ORDER BY created DESC LIMIT 1), ?, 'Sent by Jay', ?, ?)`, `tg${msg.chat.id}:${msg.message_id}`, u.id, u.id, amt, Date.now(), name).run();
+  if (!w.meta.changes) return;
+  return say(`🍌 ${gwWho(u)} got <b>${bnFmt(amt)} bananas</b>!` + ((await connectedAs(env, u.id)) ? '' : ' Send /connect to connect your Kick account and collect them.'));
 }
 async function bnText(env, u) {
   const c = await db(env, 'SELECT kick_id, kick_name FROM connects WHERE tg_id=? AND done=1 ORDER BY created DESC LIMIT 1', u.id).first();
@@ -1193,6 +1218,7 @@ async function onGroupMessage(msg, env, ctx) {
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd === '/raffle' || cmd.startsWith('/raffle@')) return rafStart(env, msg, ctx);
   if (cmd === '/clash' || cmd.startsWith('/clash@')) return ccStartCmd(env, msg, ctx);
+  if (cmd === '/sendbananas' || cmd.startsWith('/sendbananas@')) return bnSend(env, msg);
   if (cmd === '/bananas' || cmd.startsWith('/bananas@')) {
     if (!msg.from || msg.sender_chat) return;
     return tg(env, 'sendMessage', { chat_id: chatId, ...(msg.is_topic_message && tid ? { message_thread_id: tid } : {}), parse_mode: 'HTML', text: await bnText(env, msg.from),
@@ -1240,6 +1266,7 @@ async function onMessage(msg, env, ctx) {
   if (/^\/help(@\w+)?$/i.test(text) || text === '/start help') return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: gtHelpText(), link_preview_options: { is_disabled: true } });
 
   // /connect and /bananas are for everyone, not only people with access to the alerts
+  if (/^\/sendbananas(@\w+)?(\s|$)/i.test(text) && userId === (await ownerId(env))) return bnSend(env, msg);
   if (/^\/bananas(@\w+)?$/i.test(text)) return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: await bnText(env, msg.from) });
   if (/^\/connect(@\w+)?$/i.test(text) || text === '/start connect') return connectStart(env, msg);
   if (/^\/start g[A-Za-z0-9]{20,80}$/.test(text)) return connectStart(env, msg, text.slice(8));
