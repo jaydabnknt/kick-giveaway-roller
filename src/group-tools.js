@@ -91,6 +91,9 @@ const GT_CMDS = [
   ['execute', 'ToolBot', 'all', 'Execute someone (just for fun)'],
   ['clash', 'ToolBot', 'all', 'Play Color Clash, a card game, with the group'],
   ['bananas', 'ToolBot', 'all', 'See how many bananas you have'],
+  ['tip', 'ToolBot', 'all', 'Tip someone bananas: reply with /tip 0.5, or /tip @name 0.5'],
+  ['rain', 'ToolBot', 'all', 'Share your bananas with everyone who taps: /rain 1, or /rain 1 5m'],
+  ['giveaway', 'ToolBot', 'all', 'Give away your bananas: /giveaway 1 2 10m (1 banana, 2 winners, 10 minutes)'],
 ];
 const GT_INFO = Object.fromEntries(GT_CMDS.map((c) => [c[0], { section: c[1], who: c[2], desc: c[3] }]));
 const GT_ALWAYS_ON = new Set(['disable', 'enable', 'settings', 'help']);
@@ -845,7 +848,7 @@ async function gtMessage(env, msg, ctx) {
     const cmd = m[1].toLowerCase();
     if (!GT_INFO[cmd]) return false;
     if (s.off.includes(cmd)) return true; // switched off in this group: ignore it
-    if (['tbgw', 'connect', 'execute', 'raffle', 'clash', 'bananas'].includes(cmd)) return false; // handled by ToolBot's own code
+    if (['tbgw', 'connect', 'execute', 'raffle', 'clash', 'bananas', 'tip', 'rain', 'giveaway'].includes(cmd)) return false; // handled by ToolBot's own code
     const args = (msg.text || '').trim().split(/\s+/).slice(1);
     await gtCommand(env, msg, ctx, cmd, args, s);
     return true;

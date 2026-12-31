@@ -51,6 +51,10 @@ const SCHEMA = [
   'CREATE TABLE IF NOT EXISTS bananas (id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE, tg_id INTEGER, kick_id INTEGER, amt INTEGER, why TEXT, at INTEGER)',
   'CREATE INDEX IF NOT EXISTS bananas_kick ON bananas (kick_id)',
   'CREATE INDEX IF NOT EXISTS bananas_tg ON bananas (tg_id)',
+  // /rain and /giveaway: the bananas put in, and who tapped the button
+  "CREATE TABLE IF NOT EXISTS bn_pots (id INTEGER PRIMARY KEY AUTOINCREMENT, ref TEXT UNIQUE, kind TEXT, chat_id INTEGER, thread_id INTEGER, msg_id INTEGER, by_tg INTEGER, by_kick INTEGER, by_name TEXT, who TEXT, amt INTEGER, winners INTEGER, secs INTEGER, ends_at INTEGER, n INTEGER DEFAULT 0, shown INTEGER DEFAULT 0, edited_at INTEGER DEFAULT 0, done INTEGER DEFAULT 0, paid TEXT, posted INTEGER DEFAULT 0, result TEXT)",
+  'CREATE INDEX IF NOT EXISTS bn_pots_open ON bn_pots (posted, ends_at)',
+  'CREATE TABLE IF NOT EXISTS bn_joins (pot_id INTEGER, kick_id INTEGER, tg_id INTEGER, name TEXT, who TEXT, PRIMARY KEY (pot_id, kick_id))',
   'CREATE TABLE IF NOT EXISTS connects (token TEXT PRIMARY KEY, tg_id INTEGER, tg_name TEXT, tg_user TEXT, tg_ok INTEGER DEFAULT 0, kick_id INTEGER, kick_name TEXT, created INTEGER, done INTEGER DEFAULT 0)',
 ];
 
@@ -152,6 +156,9 @@ export default {
           { command: 'raffle', description: 'Start a raffle on toolbot.live, e.g. /raffle 5 10m' },
           { command: 'clash', description: 'Play Color Clash, a card game, with the group' },
           { command: 'bananas', description: 'See how many bananas you have' },
+          { command: 'tip', description: 'Tip someone bananas: reply with /tip 0.5' },
+          { command: 'rain', description: 'Share bananas with everyone who taps, e.g. /rain 1' },
+          { command: 'giveaway', description: 'Give away your bananas, e.g. /giveaway 1 2 10m' },
           { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
         ],
         scope: { type: 'all_chat_administrators' },
@@ -160,7 +167,10 @@ export default {
       cmdSet.groups = await tg(env, 'setMyCommands', {
         commands: [{ command: 'connect', description: 'Connect your Kick and Telegram accounts' },
           { command: 'clash', description: 'Play Color Clash, a card game, with the group' },
-          { command: 'bananas', description: 'See how many bananas you have' }],
+          { command: 'bananas', description: 'See how many bananas you have' },
+          { command: 'tip', description: 'Tip someone bananas: reply with /tip 0.5' },
+          { command: 'rain', description: 'Share bananas with everyone who taps, e.g. /rain 1' },
+          { command: 'giveaway', description: 'Give away your bananas, e.g. /giveaway 1 2 10m' }],
         scope: { type: 'all_group_chats' },
       });
       const cmdsAfter = await cmdsIn();
@@ -224,6 +234,7 @@ export default {
         if (i) await new Promise((r) => setTimeout(r, 60000 / CHECKS_PER_MINUTE));
         await poll(env);
         later.push(...await gwTick(env, 60000 / CHECKS_PER_MINUTE + 2000).catch((e) => { console.error('giveaway tick', e); return []; }));
+        later.push(...await bnPotTick(env, 60000 / CHECKS_PER_MINUTE + 2000).catch((e) => { console.error('banana tick', e); return []; }));
         later.push(...await rafTick(env, 60000 / CHECKS_PER_MINUTE + 2000).catch((e) => { console.error('raffle tick', e); return []; }));
       }
       await Promise.all(later);
@@ -642,6 +653,166 @@ async function bnSend(env, msg) {
   if (!w.meta.changes) return;
   return say(`🍌 ${gwWho(u)} got <b>${bnFmt(amt)} bananas</b>!` + ((await connectedAs(env, u.id)) ? '' : ' Send /connect to connect your Kick account and collect them.'));
 }
+/* People spend their own bananas: /tip, /rain and /giveaway. Only someone with a connected Kick account has a balance to spend.
+   Every check that they have enough is inside the same SQL statement that takes it, so two commands at once can't overspend.
+   A rain or giveaway takes the whole amount from the starter first (the "pot"), and pays all of it out when the time is up. */
+const BN_JOIN_GAP_MS = 3000;
+const bnMe = (env, tgId) => db(env, 'SELECT kick_id, kick_name FROM connects WHERE tg_id=? AND done=1 ORDER BY created DESC LIMIT 1', tgId).first();
+const bnBal = async (env, kickId) => ((await db(env, 'SELECT SUM(amt) AS n FROM bananas WHERE kick_id=?', kickId).first()) || {}).n || 0;
+const bnName = (u) => u.username ? '@' + u.username : [u.first_name, u.last_name].filter(Boolean).join(' ') || String(u.id);
+const bnReply = (env, msg) => (text) => tg(env, 'sendMessage', { chat_id: msg.chat.id, ...(msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}), parse_mode: 'HTML', text,
+  reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+const BN_CONNECT = 'Connect your Kick account first: send /connect.';
+
+async function bnTip(env, msg) {
+  if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
+  const say = bnReply(env, msg), args = (msg.text || '').trim().split(/\s+/).slice(1), amt = bnAmount(args[args.length - 1]);
+  const t = await gtTarget(env, msg, args);
+  if (t && t.missing) return say(`I don't know who ${esc(t.missing)} is yet. Reply to one of their messages with <code>/tip 0.5</code> instead.`);
+  if (!amt || !t || !t.user) return say('Reply to someone with <code>/tip 0.5</code>, or write <code>/tip @name 0.5</code>.');
+  const u = t.user;
+  if (u.chan || u.is_bot) return say('Bananas can only go to a person.');
+  const me = await bnMe(env, msg.from.id);
+  if (!me) return say(BN_CONNECT);
+  const to = await bnMe(env, u.id);
+  if (u.id === msg.from.id || (to && to.kick_id === me.kick_id)) return say("You can't tip yourself.");
+  const ref = `tip${msg.chat.id}:${msg.message_id}`, now = Date.now(), mine = bnName(msg.from), theirs = bnName(u);
+  const [out] = await env.DB.batch([
+    db(env, `INSERT OR IGNORE INTO bananas (ref, tg_id, kick_id, amt, why, at, who)
+      SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT SUM(amt) FROM bananas WHERE kick_id=?) >= ?`, ref + ':out', msg.from.id, me.kick_id, -amt, 'Tipped ' + theirs, now, mine, me.kick_id, amt),
+    db(env, `INSERT OR IGNORE INTO bananas (ref, tg_id, kick_id, amt, why, at, who)
+      SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM bananas WHERE ref=?)`, ref + ':in', u.id, to ? to.kick_id : null, amt, 'Tip from ' + mine, now, theirs, ref + ':out'),
+  ]);
+  if (!out.meta.changes) {
+    if (await db(env, 'SELECT 1 AS x FROM bananas WHERE ref=?', ref + ':out').first()) return; // Telegram delivered the same message twice
+    return say(`You don't have enough bananas. You have <b>${bnFmt(await bnBal(env, me.kick_id))}</b>.`);
+  }
+  return say(`🍌 ${gwWho(msg.from)} tipped ${gwWho(u)} <b>${bnFmt(amt)} bananas</b>!` + (to ? '' : ' Send /connect to connect your Kick account and collect them.'));
+}
+
+const bnPotText = (p) => {
+  const rain = p.kind === 'rain', total = `<b>${bnFmt(p.amt)} bananas</b>`;
+  if (!p.done) return rain
+    ? `🍌🌧 <b>Banana rain!</b>\n\n${p.by_name} is raining ${total}.\n⏰ ${gwDur(p.secs)}\n👥 <b>${p.n}</b> catching\n\nTap <b>Catch</b>. Everyone who does gets an equal share.`
+    : `🍌🎁 <b>Banana giveaway!</b>\n\n${p.by_name} is giving away ${total}.\n🏆 ${p.winners === 1 ? '1 winner' : p.winners + ' winners'}\n⏰ ${gwDur(p.secs)}\n👥 <b>${p.n}</b> joined\n\nTap <b>Join</b> to enter.`;
+  const won = JSON.parse(p.result || '[]'), head = rain ? '🍌🌧 <b>The rain is over</b>' : '🍌🎁 <b>Banana giveaway ended</b>';
+  if (!won.length) return `${head}\n\nNobody joined, so ${p.by_name} got the ${total} back.`;
+  const top = won.slice(0, 30).map((w) => `${w.name}: <b>${bnFmt(w.amt)}</b>`).join('\n');
+  return `${head}\n\n${p.by_name} ${rain ? 'rained' : 'gave away'} ${total}${rain ? ` on ${won.length} ${won.length === 1 ? 'person' : 'people'}` : ''}.\n\n${rain ? '' : '🏆 '}${top}${won.length > 30 ? `\n…and ${won.length - 30} more` : ''}`;
+};
+const bnPotKeys = (p) => ({ inline_keyboard: p.done ? [] : [[{ text: `🍌 ${p.kind === 'rain' ? 'Catch' : 'Join'} (${p.n})`, callback_data: 'bnj:' + p.id }]] });
+
+// "/rain 1" (or "/rain 1 5m"): shared by everyone who taps. "/giveaway 1 2 10m": 1 banana split between 2 random winners.
+async function bnPotStart(env, msg, ctx, kind) {
+  if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
+  const say = bnReply(env, msg), rain = kind === 'rain';
+  if (!['group', 'supergroup'].includes(msg.chat.type)) return say(`/${kind} works in groups.`);
+  const args = (msg.text || '').trim().split(/\s+/).slice(1), nums = args.filter((a) => /^\d+([.,]\d+)?$/.test(a)), rest = args.filter((a) => !nums.includes(a));
+  const amt = bnAmount(nums[0]), winners = rain ? 0 : nums[1] === undefined ? 1 : /^\d{1,3}$/.test(nums[1]) ? Number(nums[1]) : 0;
+  const secs = rest.length ? gwParseTime(rest[0]) : rain ? 60 : 0;
+  if (!amt || !secs || rest.length > 1 || nums.length > (rain ? 1 : 2) || (!rain && !(winners >= 1 && winners <= 100))) {
+    return say(rain ? 'Start a rain like this: <code>/rain 1</code>. Everyone who taps Catch within a minute shares it.\nFor longer: <code>/rain 1 5m</code>.'
+      : 'Start a giveaway like this: <code>/giveaway 1 2 10m</code>\n1 = bananas in total, 2 = how many winners share them (up to 100), 10m = how long it runs.');
+  }
+  if (secs < GW_MIN_SECS || secs > GW_MAX_SECS) return say('The time has to be between 10 seconds and 24 hours.');
+  if (amt < 10) return say('The smallest amount is 0.01 bananas.');
+  if (winners > amt) return say("That's too many winners for so few bananas.");
+  const me = await bnMe(env, msg.from.id);
+  if (!me) return say(BN_CONNECT);
+  const ref = `pot${msg.chat.id}:${msg.message_id}`, now = Date.now(), thread = msg.is_topic_message && msg.message_thread_id ? msg.message_thread_id : null;
+  const [made] = await env.DB.batch([
+    db(env, `INSERT OR IGNORE INTO bn_pots (ref, kind, chat_id, thread_id, by_tg, by_kick, by_name, who, amt, winners, secs, ends_at)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE (SELECT SUM(amt) FROM bananas WHERE kick_id=?) >= ?`,
+      ref, kind, msg.chat.id, thread, msg.from.id, me.kick_id, gwWho(msg.from), bnName(msg.from), amt, winners, secs, now + secs * 1000, me.kick_id, amt),
+    db(env, `INSERT OR IGNORE INTO bananas (ref, tg_id, kick_id, amt, why, at, who)
+      SELECT ref || ':out', by_tg, by_kick, -amt, ?, ?, who FROM bn_pots WHERE ref=?`, rain ? 'Started a rain' : 'Started a giveaway', now, ref),
+  ]);
+  const p = await db(env, 'SELECT * FROM bn_pots WHERE ref=?', ref).first();
+  if (!made.meta.changes) return p ? undefined : say(`You don't have enough bananas. You have <b>${bnFmt(await bnBal(env, me.kick_id))}</b>.`);
+  const sent = await tg(env, 'sendMessage', { chat_id: p.chat_id, ...(thread ? { message_thread_id: thread } : {}), parse_mode: 'HTML', text: bnPotText(p), reply_markup: bnPotKeys(p) });
+  if (!sent.ok) return bnPotEnd(env, p.id, true); // couldn't post it: nobody can join, so the starter gets it back now
+  await db(env, 'UPDATE bn_pots SET msg_id=? WHERE id=?', sent.result.message_id, p.id).run();
+  await tg(env, 'deleteMessage', { chat_id: p.chat_id, message_id: msg.message_id }); // tidy up the command if allowed
+  if (ctx && secs <= 25) ctx.waitUntil(new Promise((r) => setTimeout(r, secs * 1000)).then(() => bnPotEnd(env, p.id)).catch((e) => console.error('pot end', e)));
+}
+
+async function bnPotJoin(env, cq, ctx) {
+  const id = Number(String(cq.data).slice(4)), now = Date.now();
+  const toast = (text, alert) => tg(env, 'answerCallbackQuery', { callback_query_id: cq.id, text, show_alert: !!alert });
+  const p = await db(env, 'SELECT * FROM bn_pots WHERE id=?', id).first();
+  if (!p || p.done || p.ends_at <= now) return toast('This has ended.');
+  const me = await bnMe(env, cq.from.id);
+  if (!me) return toast('Bananas go to your Kick account. Send /connect here first, then tap again.', true);
+  if (cq.from.id === p.by_tg || me.kick_id === p.by_kick) return toast('This one is yours, so you can\'t join it.');
+  // one entry per Kick account, and never after the time is up
+  const [r] = await env.DB.batch([
+    db(env, 'INSERT OR IGNORE INTO bn_joins (pot_id, kick_id, tg_id, name, who) SELECT id, ?, ?, ?, ? FROM bn_pots WHERE id=? AND done=0', me.kick_id, cq.from.id, gwWho(cq.from), bnName(cq.from), id),
+    db(env, 'UPDATE bn_pots SET n=(SELECT COUNT(*) FROM bn_joins WHERE pot_id=?) WHERE id=?', id, id),
+  ]);
+  if (!r.meta.changes) return toast("You're already in ✅");
+  await toast(p.kind === 'rain' ? "You're in! 🍌" : "You're in! 🍌 Good luck");
+  const wait = await bnPotRefresh(env, id, now);
+  if (wait && ctx) ctx.waitUntil(new Promise((ok) => setTimeout(ok, wait)).then(() => bnPotRefresh(env, id)).catch(() => {}));
+}
+
+// show the current count on the post, at most every 3 seconds; returns how long to wait if it's too soon
+async function bnPotRefresh(env, id, now = Date.now()) {
+  const claim = await db(env, 'UPDATE bn_pots SET edited_at=?, shown=n WHERE id=? AND done=0 AND n<>shown AND edited_at<=?', now, id, now - BN_JOIN_GAP_MS).run();
+  const p = await db(env, 'SELECT * FROM bn_pots WHERE id=?', id).first();
+  if (!claim.meta.changes) return p && !p.done && p.n !== p.shown ? Math.max(200, p.edited_at + BN_JOIN_GAP_MS - now + 100) : 0;
+  await tg(env, 'editMessageText', { chat_id: p.chat_id, message_id: p.msg_id, parse_mode: 'HTML', text: bnPotText(p), reply_markup: bnPotKeys(p) });
+  return 0;
+}
+
+async function bnPotEnd(env, id, early) {
+  const p = await db(env, 'SELECT * FROM bn_pots WHERE id=?', id).first();
+  if (!p || p.done || (!early && p.ends_at > Date.now() + 500)) return;
+  // close it to new entries first, then read who is in
+  await db(env, 'UPDATE bn_pots SET done=2 WHERE id=? AND done=0', id).run();
+  const { results: all } = await db(env, 'SELECT kick_id, tg_id, name, who FROM bn_joins WHERE pot_id=?', id).all();
+  await bnPotPay(env, p, all);
+  return bnPotShow(env, id);
+}
+// done: 0 = running, 2 = closed but not paid yet, 1 = paid. Paying and marking it paid happen together, so it's once or not at all.
+async function bnPotPay(env, p, all) {
+  const k = Math.min(all.length, p.amt, p.kind === 'rain' ? all.length : p.winners), picked = gwPick(all, k); // random order, so any spare 0.001 is random too
+  const base = k ? Math.floor(p.amt / k) : 0, spare = k ? p.amt - base * k : 0;
+  const won = picked.map((e, i) => ({ ...e, amt: base + (i < spare ? 1 : 0) }));
+  const pay = won.length ? won : [{ kick_id: p.by_kick, tg_id: p.by_tg, who: p.who, amt: p.amt }];
+  const why = !won.length ? 'Returned, nobody joined' : p.kind === 'rain' ? 'Caught a rain from ' + p.who : 'Won a giveaway from ' + p.who;
+  const token = connectToken();
+  await env.DB.batch([
+    db(env, 'UPDATE bn_pots SET done=1, paid=?, n=?, result=? WHERE id=? AND done=2', token, all.length, JSON.stringify(won.map((w) => ({ name: w.name, amt: w.amt }))), p.id),
+    db(env, `INSERT OR IGNORE INTO bananas (ref, tg_id, kick_id, amt, why, at, who)
+      SELECT ? || ':' || j.key, json_extract(j.value, '$.tg_id'), json_extract(j.value, '$.kick_id'), json_extract(j.value, '$.amt'), ?, ?, json_extract(j.value, '$.who')
+      FROM json_each(?) j WHERE EXISTS (SELECT 1 FROM bn_pots WHERE id=? AND paid=?)`, p.ref, why, Date.now(), JSON.stringify(pay), p.id, token),
+  ]);
+}
+async function bnPotShow(env, id) {
+  const p = await db(env, 'SELECT * FROM bn_pots WHERE id=?', id).first();
+  if (!p || p.done !== 1 || p.posted) return;
+  if (p.msg_id) {
+    const r = await tg(env, 'editMessageText', { chat_id: p.chat_id, message_id: p.msg_id, parse_mode: 'HTML', text: bnPotText(p), reply_markup: bnPotKeys(p) });
+    if (!r.ok && r.error_code === 429) return; // Telegram is busy: the next check tries again
+  }
+  await db(env, 'UPDATE bn_pots SET posted=1 WHERE id=?', id).run();
+}
+// from the scheduled checks, like gwTick; also finishes any that got cut off halfway
+async function bnPotTick(env, windowMs) {
+  const now = Date.now(), later = [];
+  const { results } = await db(env, 'SELECT * FROM bn_pots WHERE posted=0 AND (done<>0 OR ends_at <= ? OR n <> shown)', now + windowMs).all();
+  for (const p of results) {
+    if (p.done === 1) await bnPotShow(env, p.id);
+    else if (p.done === 2) { if (p.ends_at < now - 15000) { await bnPotPay(env, p, (await db(env, 'SELECT kick_id, tg_id, name, who FROM bn_joins WHERE pot_id=?', p.id).all()).results); await bnPotShow(env, p.id); } }
+    else if (p.ends_at <= now) await bnPotEnd(env, p.id);
+    else {
+      if (p.ends_at <= now + windowMs) later.push(new Promise((r) => setTimeout(r, p.ends_at - now)).then(() => bnPotEnd(env, p.id)));
+      if (p.n !== p.shown) await bnPotRefresh(env, p.id, now);
+    }
+  }
+  return later;
+}
+
 async function bnText(env, u) {
   const c = await db(env, 'SELECT kick_id, kick_name FROM connects WHERE tg_id=? AND done=1 ORDER BY created DESC LIMIT 1', u.id).first();
   const r = c ? await db(env, 'SELECT SUM(amt) AS n FROM bananas WHERE kick_id=?', c.kick_id).first()
@@ -950,6 +1121,7 @@ async function handleUpdate(u, env, ctx) {
   if (seenChat && seenChat.type !== 'private') clSeen(env, seenChat, ctx);
   // giveaway Join buttons work for everyone in the group, not only people with access to the bot
   if (u.callback_query && String(u.callback_query.data || '').startsWith('gwj:')) return gwJoin(env, u.callback_query, ctx);
+  if (u.callback_query && String(u.callback_query.data || '').startsWith('bnj:')) return bnPotJoin(env, u.callback_query, ctx);
   // group tools buttons (remove warning, rules) work for group admins and members, not only people with access
   if (u.callback_query && /^gt[wr]/.test(String(u.callback_query.data || ''))) return gtCallback(env, u.callback_query);
   if (u.callback_query) return onCallback(u.callback_query, env);
@@ -1218,6 +1390,9 @@ async function onGroupMessage(msg, env, ctx) {
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd === '/raffle' || cmd.startsWith('/raffle@')) return rafStart(env, msg, ctx);
   if (cmd === '/clash' || cmd.startsWith('/clash@')) return ccStartCmd(env, msg, ctx);
+  if (cmd === '/tip' || cmd.startsWith('/tip@')) return bnTip(env, msg);
+  if (cmd === '/rain' || cmd.startsWith('/rain@')) return bnPotStart(env, msg, ctx, 'rain');
+  if (cmd === '/giveaway' || cmd.startsWith('/giveaway@')) return bnPotStart(env, msg, ctx, 'giveaway');
   if (cmd === '/sendbananas' || cmd.startsWith('/sendbananas@')) return bnSend(env, msg);
   if (cmd === '/bananas' || cmd.startsWith('/bananas@')) {
     if (!msg.from || msg.sender_chat) return;
@@ -1266,6 +1441,8 @@ async function onMessage(msg, env, ctx) {
   if (/^\/help(@\w+)?$/i.test(text) || text === '/start help') return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: gtHelpText(), link_preview_options: { is_disabled: true } });
 
   // /connect and /bananas are for everyone, not only people with access to the alerts
+  if (/^\/tip(@\w+)?(\s|$)/i.test(text)) return bnTip(env, msg);
+  if (/^\/(rain|giveaway)(@\w+)?(\s|$)/i.test(text)) return bnPotStart(env, msg, ctx, /^\/rain/i.test(text) ? 'rain' : 'giveaway');
   if (/^\/sendbananas(@\w+)?(\s|$)/i.test(text) && userId === (await ownerId(env))) return bnSend(env, msg);
   if (/^\/bananas(@\w+)?$/i.test(text)) return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: await bnText(env, msg.from) });
   if (/^\/connect(@\w+)?$/i.test(text) || text === '/start connect') return connectStart(env, msg);
@@ -1964,6 +2141,9 @@ const GT_CMDS = [
   ['execute', 'ToolBot', 'all', 'Execute someone (just for fun)'],
   ['clash', 'ToolBot', 'all', 'Play Color Clash, a card game, with the group'],
   ['bananas', 'ToolBot', 'all', 'See how many bananas you have'],
+  ['tip', 'ToolBot', 'all', 'Tip someone bananas: reply with /tip 0.5, or /tip @name 0.5'],
+  ['rain', 'ToolBot', 'all', 'Share your bananas with everyone who taps: /rain 1, or /rain 1 5m'],
+  ['giveaway', 'ToolBot', 'all', 'Give away your bananas: /giveaway 1 2 10m (1 banana, 2 winners, 10 minutes)'],
 ];
 const GT_INFO = Object.fromEntries(GT_CMDS.map((c) => [c[0], { section: c[1], who: c[2], desc: c[3] }]));
 const GT_ALWAYS_ON = new Set(['disable', 'enable', 'settings', 'help']);
@@ -2718,7 +2898,7 @@ async function gtMessage(env, msg, ctx) {
     const cmd = m[1].toLowerCase();
     if (!GT_INFO[cmd]) return false;
     if (s.off.includes(cmd)) return true; // switched off in this group: ignore it
-    if (['tbgw', 'connect', 'execute', 'raffle', 'clash', 'bananas'].includes(cmd)) return false; // handled by ToolBot's own code
+    if (['tbgw', 'connect', 'execute', 'raffle', 'clash', 'bananas', 'tip', 'rain', 'giveaway'].includes(cmd)) return false; // handled by ToolBot's own code
     const args = (msg.text || '').trim().split(/\s+/).slice(1);
     await gtCommand(env, msg, ctx, cmd, args, s);
     return true;
