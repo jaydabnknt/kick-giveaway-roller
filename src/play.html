@@ -102,6 +102,7 @@
   .w4btns .btn { flex: 1 1 0; min-height: 44px; }
   .btn.chal { background: #ffc933; color: #191b1f; }
   .w4n { font-size: 12px; color: var(--muted); }
+  .nana { color: #ffd23a !important; font-weight: 800; text-align: center; }
   .rchips { display: flex; flex-wrap: wrap; gap: 6px; }
   .rchip { padding: 5px 10px; border-radius: 4px; background: var(--panel2); color: var(--muted); font-weight: 700; font-size: 13px; }
   .rchip.on { color: var(--accent); }
@@ -666,6 +667,7 @@
       !me ? h('button', { class: 'btn primary wide ready', onclick: () => act('join') }, '🃏 Join the game')
         : isHost ? h('button', { class: 'btn primary wide' + (ready ? ' ready' : ''), disabled: !ready, onclick: () => act('start') }, ready ? `▶ Start (${S.players.length} players)` : h('span', { class: 'waitdots' }, 'Waiting for players ', h('i'), h('i'), h('i')))
         : h('div', { class: 'box', style: 'text-align:center;color:var(--muted)' }, `Waiting for ${host ? host.name : 'the host'} to start `, h('span', { class: 'waitdots' }, h('i'), h('i'), h('i'))),
+      S.prize ? h('div', { class: 'box nana', text: `🍌 The winner gets ${S.prize} bananas` }) : null,
       me ? h('button', { class: 'btn danger wide', onclick: () => act('leave') }, 'Leave') : null,
       h('div', { class: 'box' }, h('h2', null, 'How to play'), h('ul', { class: 'rules' },
         h('li', { text: 'Match the top card by colour or by number/symbol.' }),
@@ -791,6 +793,8 @@
     const w = h('div', { class: 'win' }, h('div', null,
       me ? h('div', { class: 't', text: '🏆' }) : h('div', { class: 'av wav', style: `background:${pcol(wp.id)}`, text: (wp.name || '?').slice(0, 1).toUpperCase() }),
       h('h2', { class: me ? 'me' : '', text: me ? 'You win!' : wp.name + ' wins!' }),
+      S.prize ? h('p', { class: 'nana', text: `🍌 +${S.prize} bananas` }) : null,
+      S.prize && me && !S.winner.linked ? h('p', { text: 'Send /connect in the group to connect your Kick account and collect them.' }) : null,
       h('p', { text: 'Start another round with /clash in the group.' }),
       h('button', { class: 'btn primary', onclick: () => { w.remove(); conf.remove(); } }, 'See the table')));
     document.body.append(w, conf);

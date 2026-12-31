@@ -11,6 +11,7 @@
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
 
+const CC_PRIZE = 100;                          // bananas for winning a game the bot's owner started, in thousandths (100 = 0.1)
 const CC_APP = 'clash';                       // the Mini App's short name in BotFather
 const CC_COLORS = ['r', 'y', 'g', 'b'];       // red, yellow, green, blue
 const CC_IDLE_KICK = 3;                       // missing this many turns in a row takes you out of the game
@@ -277,7 +278,7 @@ function ccView(g, s, uid) {
     hand: me ? me.hand : null, drew: !!(me && playing && s.cur === uid && s.drawn),
     yelled: !!(me && yell[String(uid)]),
     uncalled: playing ? s.players.filter((p) => p.hand.length === 1 && !yell[String(p.id)]).map((p) => p.id) : [],
-    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null,
+    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null, prize: s.prize ? bnFmt(s.prize) : null,
     under: (s.pile || []).slice(-4, -1), // the cards just below the top, so the pile looks like a pile
     pileN: (s.pile || []).length,
     turnEndsAt: playing ? s.turnAt + ccTurnMs(s) : null, now: Date.now(), me: uid, max: CC_MAX,
@@ -286,10 +287,10 @@ function ccView(g, s, uid) {
 
 function ccPostText(s, byName) {
   const names = s.players.map((p) => esc(p.name));
-  if (s.status === 'lobby') return `🃏 <b>Color Clash</b>\nStarted by ${byName}\n\n👥 <b>Players (${names.length}/${CC_MAX})</b>\n${names.join('\n') || '–'}\n\nTap <b>Play</b> to join. The person who started it begins the game once everyone's in.`;
+  if (s.status === 'lobby') return `🃏 <b>Color Clash</b>\nStarted by ${byName}\n\n👥 <b>Players (${names.length}/${CC_MAX})</b>\n${names.join('\n') || '–'}\n\n${s.prize ? `🍌 The winner gets <b>${bnFmt(s.prize)} bananas</b>.\n\n` : ''}Tap <b>Play</b> to join. The person who started it begins the game once everyone's in.`;
   if (s.status === 'play') return `🃏 <b>Color Clash is on!</b>\n\n👥 ${names.join(', ')}\n\nTap <b>Watch</b> to follow the game.`;
   if (s.status === 'cancelled') return '🃏 <b>Color Clash</b>\n\nThis game was closed. Start a new one with /clash.';
-  return s.winner ? `🃏 <b>Color Clash</b>\n\n🏆 <b>${esc(s.winner.name)}</b> won!\n\nStart another with /clash.` : '🃏 <b>Color Clash</b>\n\nGame over. Start another with /clash.';
+  return s.winner ? `🃏 <b>Color Clash</b>\n\n🏆 <b>${esc(s.winner.name)}</b> won!${s.prize ? `\n🍌 <b>+${bnFmt(s.prize)} bananas</b>${s.winner.linked ? '' : '. Send /connect to connect your Kick account and collect them.'}` : ''}\n\nStart another with /clash.` : '🃏 <b>Color Clash</b>\n\nGame over. Start another with /clash.';
 }
 async function ccLink(env, id) { return `https://t.me/${(await kvGet(env, 'bot_username')) || 'LiveToolBot'}/${CC_APP}?startapp=g${id}`; }
 async function ccPostKb(env, g, s) {
@@ -323,6 +324,7 @@ async function ccStartCmd(env, msg, ctx) {
   }
   const now = Date.now(), byName = gwWho(msg.from);
   const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(await gtSettings(env, chatId)) };
+  if (msg.from.id === (await ownerId(env))) s.prize = CC_PRIZE;   // only the owner's games pay bananas
   const ins = await db(env, 'INSERT INTO cc_games (chat_id, thread_id, host_id, status, state, v, created, updated, chat_title, by_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
     chatId, where.message_thread_id || null, msg.from.id, 'lobby', JSON.stringify(s), 1, now, now, msg.chat.title || '', byName).run();
   const g = { id: ins.meta.last_row_id, chat_id: chatId, by_name: byName };
@@ -359,7 +361,11 @@ async function ccApi(req, env, ctx) {
       if (err) return json({ error: err, state: ccView(g, s, me.id) }, 400);
       return json(Number(b.v) === g.v ? { same: true, v: g.v, now: Date.now() } : ccView(g, s, me.id));
     }
-    const w = await db(env, 'UPDATE cc_games SET state=?, status=?, v=v+1, updated=? WHERE id=? AND v=?', JSON.stringify(s), s.status, Date.now(), id, g.v).run();
+    const pays = s.prize && s.winner && s.status === 'done' && before !== 'done';
+    if (pays) s.winner.linked = !!(await connectedAs(env, s.winner.id));
+    const save = db(env, 'UPDATE cc_games SET state=?, status=?, v=v+1, updated=? WHERE id=? AND v=?', JSON.stringify(s), s.status, Date.now(), id, g.v);
+    // the prize is saved together with the result, so a finished game always pays, and only once
+    const w = pays ? (await env.DB.batch([save, bnPayGame(env, id)]))[0] : await save.run();
     if (!w.meta.changes) continue; // someone else moved at the same moment: try again on the fresh state
     g.v++;
     if (s.status !== before || (s.status === 'lobby' && s.players.map((p) => p.id).join(',') !== beforePlayers)) {
