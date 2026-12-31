@@ -139,38 +139,38 @@ export default {
       cmdSet.default = await tg(env, 'deleteMyCommands', { scope: { type: 'default' } });
       cmdSet.private = await tg(env, 'setMyCommands', {
         commands: [
-          { command: 'start', description: 'Manage your ToolBot Kick live alerts' },
+          { command: 'start', description: 'Live alerts' },
           { command: 'app', description: 'Open the app' },
-          { command: 'status', description: 'Check that live checks are working' },
-          { command: 'cancel', description: 'Cancel the current step' },
-          { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
-          { command: 'bananas', description: 'See how many bananas you have' },
-          { command: 'help', description: 'Every ToolBot command, explained' },
+          { command: 'status', description: 'Check alerts work' },
+          { command: 'cancel', description: 'Cancel this step' },
+          { command: 'connect', description: 'Link Kick account' },
+          { command: 'bananas', description: 'Your bananas' },
+          { command: 'help', description: 'All commands' },
         ],
         scope: { type: 'all_private_chats' },
       });
       cmdSet.admins = await tg(env, 'setMyCommands', {
         commands: [
-          { command: 'here', description: 'Let me post alerts in this topic' },
-          { command: 'tbgw', description: 'Start a giveaway, e.g. /tbgw 5 10m' },
-          { command: 'raffle', description: 'Start a raffle on toolbot.live, e.g. /raffle 5 10m' },
-          { command: 'clash', description: 'Play Color Clash, a card game, with the group' },
-          { command: 'bananas', description: 'See how many bananas you have' },
-          { command: 'tip', description: 'Tip someone bananas: reply with /tip 0.5' },
-          { command: 'rain', description: 'Share bananas with everyone who taps, e.g. /rain 1' },
-          { command: 'giveaway', description: 'Give away your bananas, e.g. /giveaway 1 2 10m' },
-          { command: 'connect', description: 'Connect your Kick and Telegram accounts' },
+          { command: 'here', description: 'Alerts in this topic' },
+          { command: 'tbgw', description: 'Start a giveaway' },
+          { command: 'raffle', description: 'Start a raffle' },
+          { command: 'clash', description: 'Play Color Clash' },
+          { command: 'bananas', description: 'Your bananas' },
+          { command: 'tip', description: 'Tip bananas' },
+          { command: 'rain', description: 'Rain bananas' },
+          { command: 'giveaway', description: 'Give away bananas' },
+          { command: 'connect', description: 'Link Kick account' },
         ],
         scope: { type: 'all_chat_administrators' },
       });
       // everyone else in groups (admins get the list above instead, so /connect is in both)
       cmdSet.groups = await tg(env, 'setMyCommands', {
-        commands: [{ command: 'connect', description: 'Connect your Kick and Telegram accounts' },
-          { command: 'clash', description: 'Play Color Clash, a card game, with the group' },
-          { command: 'bananas', description: 'See how many bananas you have' },
-          { command: 'tip', description: 'Tip someone bananas: reply with /tip 0.5' },
-          { command: 'rain', description: 'Share bananas with everyone who taps, e.g. /rain 1' },
-          { command: 'giveaway', description: 'Give away your bananas, e.g. /giveaway 1 2 10m' }],
+        commands: [{ command: 'connect', description: 'Link Kick account' },
+          { command: 'clash', description: 'Play Color Clash' },
+          { command: 'bananas', description: 'Your bananas' },
+          { command: 'tip', description: 'Tip bananas' },
+          { command: 'rain', description: 'Rain bananas' },
+          { command: 'giveaway', description: 'Give away bananas' }],
         scope: { type: 'all_group_chats' },
       });
       const cmdsAfter = await cmdsIn();
