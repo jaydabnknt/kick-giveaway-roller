@@ -636,6 +636,16 @@ function bnAmount(v) { // "0.5" or "0,5" -> thousandths, 0 if it isn't a usable 
   const n = /^\d{1,6}(\.\d{1,3})?$/.test(t) ? Math.round(Number(t) * 1000) : 0;
   return n > 0 && n <= BN_MAX ? n : 0;
 }
+// "/prize 0.5": what the winner of the owner's Color Clash games gets from now on (0 = nothing). Owner only, silent for others.
+async function bnPrize(env, msg) {
+  if (!msg.from || msg.from.id !== (await ownerId(env))) return;
+  const a = (msg.text || '').trim().split(/\s+/)[1], say = bnReply(env, msg), show = (n) => n ? `<b>${bnFmt(n)} bananas</b>` : '<b>nothing</b>';
+  if (a === undefined) return say(`🍌 The winner of your Color Clash games gets ${show(await ccPrize(env))}.\nChange it with <code>/prize 0.5</code>, or <code>/prize 0</code> for no prize.`);
+  const n = /^0([.,]0+)?$/.test(a) ? 0 : bnAmount(a);
+  if (!n && !/^0([.,]0+)?$/.test(a)) return say('Write it like this: <code>/prize 0.5</code>. From 0.001 to 10000, or 0 for no prize.');
+  await kvSet(env, 'cc_prize', String(n));
+  return say(`🍌 From your next Color Clash game, the winner gets ${show(n)}.`);
+}
 async function bnSend(env, msg) {
   if (!msg.from || msg.from.id !== (await ownerId(env))) return;
   const say = (text) => tg(env, 'sendMessage', { chat_id: msg.chat.id, ...(msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}), parse_mode: 'HTML', text,
@@ -1390,6 +1400,7 @@ async function onGroupMessage(msg, env, ctx) {
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd === '/raffle' || cmd.startsWith('/raffle@')) return rafStart(env, msg, ctx);
   if (cmd === '/clash' || cmd.startsWith('/clash@')) return ccStartCmd(env, msg, ctx);
+  if (cmd === '/prize' || cmd.startsWith('/prize@')) return bnPrize(env, msg);
   if (cmd === '/bip' || cmd.startsWith('/bip@')) return bnTip(env, msg);
   if (cmd === '/rain' || cmd.startsWith('/rain@')) return bnPotStart(env, msg, ctx, 'rain');
   if (cmd === '/giveaway' || cmd.startsWith('/giveaway@')) return bnPotStart(env, msg, ctx, 'giveaway');
@@ -1441,6 +1452,7 @@ async function onMessage(msg, env, ctx) {
   if (/^\/help(@\w+)?$/i.test(text) || text === '/start help') return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: gtHelpText(), link_preview_options: { is_disabled: true } });
 
   // /connect and /bananas are for everyone, not only people with access to the alerts
+  if (/^\/prize(@\w+)?(\s|$)/i.test(text) && userId === (await ownerId(env))) return bnPrize(env, msg);
   if (/^\/bip(@\w+)?(\s|$)/i.test(text)) return bnTip(env, msg);
   if (/^\/(rain|giveaway)(@\w+)?(\s|$)/i.test(text)) return bnPotStart(env, msg, ctx, /^\/rain/i.test(text) ? 'rain' : 'giveaway');
   if (/^\/sendbananas(@\w+)?(\s|$)/i.test(text) && userId === (await ownerId(env))) return bnSend(env, msg);
@@ -4779,7 +4791,11 @@ var CC_ENGINE = (() => {
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
 
-const CC_PRIZE = 100;                          // bananas for winning a game the bot's owner started, in thousandths (100 = 0.1)
+const CC_PRIZE = 100;                          // bananas for winning a game the bot's owner started, in thousandths (100 = 0.1), until the owner sets another amount
+async function ccPrize(env) { // set with /prize or on the website's Admin page; 0 = no prize
+  const v = await kvGet(env, 'cc_prize');
+  return v !== null && v !== undefined && /^\d+$/.test(v) ? Number(v) : CC_PRIZE;
+}
 const CC_APP = 'clash';                       // the Mini App's short name in BotFather
 const CC_COLORS = ['r', 'y', 'g', 'b'];       // red, yellow, green, blue
 const CC_IDLE_KICK = 3;                       // missing this many turns in a row takes you out of the game
@@ -5092,7 +5108,7 @@ async function ccStartCmd(env, msg, ctx) {
   }
   const now = Date.now(), byName = gwWho(msg.from);
   const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(await gtSettings(env, chatId)) };
-  if (msg.from.id === (await ownerId(env))) s.prize = CC_PRIZE;   // only the owner's games pay bananas
+  if (msg.from.id === (await ownerId(env))) s.prize = await ccPrize(env);   // only the owner's games pay bananas
   const ins = await db(env, 'INSERT INTO cc_games (chat_id, thread_id, host_id, status, state, v, created, updated, chat_title, by_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
     chatId, where.message_thread_id || null, msg.from.id, 'lobby', JSON.stringify(s), 1, now, now, msg.chat.title || '', byName).run();
   const g = { id: ins.meta.last_row_id, chat_id: chatId, by_name: byName };

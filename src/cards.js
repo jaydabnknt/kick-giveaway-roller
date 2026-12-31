@@ -11,7 +11,11 @@
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
 
-const CC_PRIZE = 100;                          // bananas for winning a game the bot's owner started, in thousandths (100 = 0.1)
+const CC_PRIZE = 100;                          // bananas for winning a game the bot's owner started, in thousandths (100 = 0.1), until the owner sets another amount
+async function ccPrize(env) { // set with /prize or on the website's Admin page; 0 = no prize
+  const v = await kvGet(env, 'cc_prize');
+  return v !== null && v !== undefined && /^\d+$/.test(v) ? Number(v) : CC_PRIZE;
+}
 const CC_APP = 'clash';                       // the Mini App's short name in BotFather
 const CC_COLORS = ['r', 'y', 'g', 'b'];       // red, yellow, green, blue
 const CC_IDLE_KICK = 3;                       // missing this many turns in a row takes you out of the game
@@ -324,7 +328,7 @@ async function ccStartCmd(env, msg, ctx) {
   }
   const now = Date.now(), byName = gwWho(msg.from);
   const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(await gtSettings(env, chatId)) };
-  if (msg.from.id === (await ownerId(env))) s.prize = CC_PRIZE;   // only the owner's games pay bananas
+  if (msg.from.id === (await ownerId(env))) s.prize = await ccPrize(env);   // only the owner's games pay bananas
   const ins = await db(env, 'INSERT INTO cc_games (chat_id, thread_id, host_id, status, state, v, created, updated, chat_title, by_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
     chatId, where.message_thread_id || null, msg.from.id, 'lobby', JSON.stringify(s), 1, now, now, msg.chat.title || '', byName).run();
   const g = { id: ins.meta.last_row_id, chat_id: chatId, by_name: byName };
