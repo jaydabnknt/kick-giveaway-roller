@@ -870,7 +870,15 @@ export default {
         return json({ ok: true, url: u.toString() });
       }
       const e = ((await env.STORE.get("moddb", "json")) || []).find(x => x.kick && nkick(x.kick) === nkick(me.name));
-      return json({ ok: true, kick: me.name, pic: me.pic || "",
+      // bananas (ToolBot's points) are kept by the Telegram bot, one row per payment in thousandths, under the Kick user id
+      const nana = { n: 0, log: [] };
+      if (env.TGDB && me.uid) try {
+        const [sum, log] = await env.TGDB.batch([
+          env.TGDB.prepare("SELECT SUM(amt) AS n FROM bananas WHERE kick_id=?").bind(Number(me.uid)),
+          env.TGDB.prepare("SELECT amt, why, at FROM bananas WHERE kick_id=? ORDER BY id DESC LIMIT 20").bind(Number(me.uid))]);
+        nana.n = ((sum.results[0] && sum.results[0].n) || 0) / 1000; nana.log = log.results.map(r => ({ n: r.amt / 1000, why: r.why, at: r.at }));
+      } catch (x) { console.error("bananas", x && x.message); nana.n = null; }
+      return json({ ok: true, kick: me.name, pic: me.pic || "", bananas: nana.n, bananaLog: nana.log,
         telegram: e && e.verified && e.telegram ? (/^\d+$/.test(e.telegram) ? "id " + e.telegram : "@" + e.telegram) : null,
         discord: e && e.dverified && e.discord ? e.discord : null, discordReady: !!(env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET) });
     }
