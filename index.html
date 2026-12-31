@@ -332,14 +332,14 @@ body.ov .wrap { max-width: none; }
 body.ov .grid { grid-template-columns: minmax(0, 1fr); }
 body.ov .stage { position: static; }
 body.ov .reel-box { height: calc(100vh - 170px); min-height: 240px; }
-body.ovm-giveaway .ov-info { display: block; text-align: center; font-weight: 800; font-size: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
+body.ovm-giveaway .ov-info, body.ovm-all .ov-info { display: block; text-align: center; font-weight: 800; font-size: 18px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; }
 .ov-info b { color: var(--accent); }
 .ov-info:empty { display: none !important; }
 body.ovm-calls .grid, body.ovm-hunt .grid, body.ovm-alerts .grid, body.ovm-stream .grid { display: none !important; }
 /* Stream overlay: Kick chat on screen plus small follow / sub notes */
 .ov-stream { display: none; }
 body.ovm-stream { padding: 0; }
-body.ovm-stream .ov-stream { display: flex; flex-direction: column; gap: 10px; height: 100vh; width: min(100%, 30em); padding: 1.4em; box-sizing: border-box; font-family: Inter, system-ui, sans-serif; font-size: 22px; }
+body.ovm-stream .ov-stream, body.ovm-all .ov-stream { display: flex; flex-direction: column; gap: 10px; height: 100vh; width: min(100%, 30em); padding: 1.4em; box-sizing: border-box; font-family: Inter, system-ui, sans-serif; font-size: 22px; }
 .ovs-notes { display: grid; gap: 6px; justify-items: start; }
 .ovs-note { display: inline-flex; align-items: center; gap: .5em; max-width: 100%; padding: .4em .8em .4em .6em; border-radius: 4px; border-left: 4px solid var(--accent); background: rgba(25, 27, 31, .9); color: #eff1f3; font-size: .95em; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); animation: ovsIn .6s cubic-bezier(.16, 1, .3, 1); }
 .ovs-note.out { animation: ovsOut .6s ease-in forwards; }
@@ -359,7 +359,7 @@ body.ovm-stream.ovs-right .ov-stream { margin-left: auto; }
 .ovs-line .ke { height: 1.6em; vertical-align: middle; margin: -.25em 1px; }
 .ovs-line .kmention { color: inherit; font-weight: 700; text-decoration: none; pointer-events: none; }
 .ov-hunt, .ov-alert { display: none; }
-body.ovm-hunt .ov-hunt:not([hidden]) { display: grid; gap: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+body.ovm-hunt .ov-hunt:not([hidden]), body.ovm-all .ov-hunt:not([hidden]) { display: grid; gap: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
 .ovh-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
 .ovh-stats div { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
 .ovh-stats span { display: block; font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .12em; color: var(--muted); }
@@ -371,12 +371,12 @@ body.ovm-hunt .ov-hunt:not([hidden]) { display: grid; gap: 10px; background: col
 .ovh-list .s { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ovh-list .w { font: 700 14px var(--mono); color: #ffd166; } .ovh-list .w.none { color: var(--muted); }
 body.ovm-alerts { display: grid; place-items: center; min-height: 100vh; }
-body.ovm-alerts .ov-alert:not([hidden]) { display: grid; gap: 4px; text-align: center; padding: 22px 34px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 2px solid var(--accent); box-shadow: 0 0 40px color-mix(in srgb, var(--accent) 35%, transparent); animation: ovaIn .5s cubic-bezier(.2, 1.6, .4, 1); }
+body.ovm-alerts .ov-alert:not([hidden]), body.ovm-all .ov-alert:not([hidden]) { display: grid; gap: 4px; text-align: center; padding: 22px 34px; border-radius: 16px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 2px solid var(--accent); box-shadow: 0 0 40px color-mix(in srgb, var(--accent) 35%, transparent); animation: ovaIn .5s cubic-bezier(.2, 1.6, .4, 1); }
 @keyframes ovaIn { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 .ova-kind { font-size: 13px; font-weight: 800; text-transform: uppercase; letter-spacing: .16em; color: var(--accent); }
 .ova-name { font-size: 40px; font-weight: 900; letter-spacing: -0.02em; overflow-wrap: anywhere; }
 .ova-sub { font-size: 16px; color: var(--muted); }
-body.ovm-calls .ov-calls { display: grid; gap: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
+body.ovm-calls .ov-calls, body.ovm-all .ov-calls:not([hidden]) { display: grid; gap: 10px; background: color-mix(in srgb, var(--panel) 94%, transparent); border: 1px solid var(--line); border-radius: 14px; padding: 16px 18px; }
 .ovc-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 .ovc-title { font-weight: 900; font-size: 22px; letter-spacing: -0.02em; text-transform: uppercase; color: var(--accent); }
 .ovc-state { font-size: 12px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
@@ -395,6 +395,27 @@ body.ovm-calls .ov-calls { display: grid; gap: 10px; background: color-mix(in sr
 .ovc-best { font-size: 15px; color: var(--muted); }
 .ovc-best b { color: #ffd166; }
 .ov-link { font-family: var(--mono); font-size: 12px !important; }
+/* All-in-one overlay (?overlay=all, 1920 x 1080): chat and small notes on one side, the giveaway / slot calls / bonus hunt
+   panels stacked on the other, big alerts top-centre. Panels slide in while they're in use and out when they're not. */
+body.ovm-all { padding: 0; }
+body.ovm-all #toolsPage { display: none !important; }
+body.ovm-all .ov-stream { position: fixed; top: 0; left: 0; }
+body.ovm-all.ovs-right .ov-stream { left: auto; right: 0; }
+body.ovm-all.ovs-nochat .ovs-chat { display: none; }
+#ovCol { position: fixed; top: 40px; right: 40px; width: 520px; display: flex; flex-direction: column; gap: 18px; transform-origin: top right; transform: scale(var(--ps, 1)); }
+body.ovs-right #ovCol { right: auto; left: 40px; transform-origin: top left; }
+.ovp { opacity: 0; transform: translateX(70px); transition: opacity .7s cubic-bezier(.2, .7, .2, 1), transform .7s cubic-bezier(.2, .7, .2, 1); }
+body.ovs-right .ovp:not(.in) { transform: translateX(-70px); }
+.ovp.in { opacity: 1; transform: none; }
+.ovp[hidden] { display: none; }
+body.ovm-all .reel-box { height: 360px; min-height: 0; }
+body.ovm-all .ov-alert:not([hidden]) { position: fixed; top: 7vh; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: 50vw; }
+.set-ovall { display: grid; gap: 10px; }
+.set-ovall .sw { display: flex; }
+.set-ovall .sw small { display: block; font-size: 12px; color: var(--muted); }
+.set-ovall .seg { max-width: 260px; }
+.set-ovall .nums { display: flex; flex-wrap: wrap; gap: 12px; }
+.set-ovall .nums .field { flex: 1 1 140px; margin: 0; }
 
 /* Slot browser */
 .slot-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px; border-radius: 8px; cursor: pointer; }
@@ -1135,8 +1156,28 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
       <p class="hint" id="bcMsg"></p>
     </section>
     <section class="cp-box" data-setview="obs" hidden>
-      <h3>OBS overlays</h3>
-      <p class="hint">In OBS, add a <b>Browser</b> source and paste a link. Keep the tools page open while you stream, because the overlay shows what happens there.</p>
+      <h3>OBS overlay</h3>
+      <p class="hint">One link for everything. In OBS, add a <b>Browser</b> source, paste the link and set it to <b>1920 × 1080</b> (full screen). The switches below change it live, so you never need to copy it again.</p>
+      <div class="field"><label for="setOvAll">All-in-one overlay (1920 × 1080)</label><div class="inline"><input type="text" class="ov-link" id="setOvAll" readonly><button class="btn" type="button" data-copy="setOvAll">Copy</button></div></div>
+      <div class="set-ovall" id="setOvAllBox">
+        <label class="sw"><input type="checkbox" data-ovc="chat"><span>Chat<small>Your Kick chat, always on screen</small></span></label>
+        <label class="sw"><input type="checkbox" data-ovc="notes"><span>Small follow and sub notes<small>Slide in above the chat when it happens</small></span></label>
+        <label class="sw"><input type="checkbox" data-ovc="alerts"><span>Big follow and sub alerts<small>Pop up top-centre when it happens</small></span></label>
+        <label class="sw"><input type="checkbox" data-ovc="giveaway"><span>Giveaway roller<small>Appears once people enter, stays a minute after the winner</small></span></label>
+        <label class="sw"><input type="checkbox" data-ovc="calls"><span>Slot calls<small>Appears while calls are open</small></span></label>
+        <label class="sw"><input type="checkbox" data-ovc="hunt"><span>Bonus hunt<small>Appears while bonuses are waiting to be opened</small></span></label>
+        <label class="sw"><input type="checkbox" data-ovc="raids"><span>Thank raiders in chat<small>ToolBot thanks them when a raid lands</small></span></label>
+        <div class="field" style="margin:0"><label>Chat side (the panels go on the other side)</label><div class="seg" id="setOvSide"><button type="button" data-side="left">Left</button><button type="button" data-side="right">Right</button></div></div>
+        <div class="nums">
+          <div class="field"><label for="setOvSize">Chat size (%)</label><input type="number" id="setOvSize" data-ovn="size" min="50" max="300" step="10" inputmode="numeric"></div>
+          <div class="field"><label for="setOvPsize">Panel size (%)</label><input type="number" id="setOvPsize" data-ovn="psize" min="50" max="200" step="10" inputmode="numeric"></div>
+          <div class="field"><label for="setOvLinesAll">Chat messages on screen</label><input type="number" id="setOvLinesAll" data-ovn="lines" min="1" max="30" step="1" inputmode="numeric"></div>
+        </div>
+        <p class="hint" id="setOvAllMsg"></p>
+        <p class="hint">Giveaway, slot calls and bonus hunt come from the tools page, so keep it open while you use them. Chat and alerts work even when it's closed.</p>
+      </div>
+      <details class="sub" style="margin-top:8px"><summary>Separate overlays (older links, still work)</summary>
+      <p class="hint">Each of these is its own Browser source. You don't need them if you use the all-in-one link.</p>
       <div class="field"><label for="setOvG">Giveaway roller (600 × 640)</label><div class="inline"><input type="text" class="ov-link" id="setOvG" readonly><button class="btn" type="button" data-copy="setOvG">Copy</button></div></div>
       <div class="field"><label for="setOvC">Slot calls (500 × 600)</label><div class="inline"><input type="text" class="ov-link" id="setOvC" readonly><button class="btn" type="button" data-copy="setOvC">Copy</button></div></div>
       <div class="field"><label for="setOvH">Bonus hunt (500 × 700)</label><div class="inline"><input type="text" class="ov-link" id="setOvH" readonly><button class="btn" type="button" data-copy="setOvH">Copy</button></div></div>
@@ -1144,6 +1185,7 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
       <div class="field"><label for="setOvS">Chat and small follow / sub notes (1920 × 1080, full screen)</label><div class="inline"><input type="text" class="ov-link" id="setOvS" readonly><button class="btn" type="button" data-copy="setOvS">Copy</button></div></div>
       <div class="field"><label for="setOvLines">Chat messages on screen before the oldest fades out</label><input type="number" id="setOvLines" min="1" max="30" step="1" value="10" inputmode="numeric" style="max-width:110px"><p class="hint">The link above changes when you change this. Copy it again and paste it into the Browser source in OBS.</p></div>
       <p class="hint">Alerts and the chat overlay come straight from Kick and the bot, so they work even when the tools page is closed. The chat sits bottom-left. Add these to the end of the chat link: <code>&amp;size=130</code> makes it 30% bigger (<code>&amp;size=80</code> smaller), <code>&amp;side=right</code> puts it on the right, <code>&amp;fade=60</code> hides lines after a minute.</p>
+      </details>
       <p class="hint">Guess the Balance doesn't have an overlay yet.</p>
     </section>
     <section class="cp-box" data-setview="experimental" hidden>
@@ -1853,7 +1895,7 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
 (() => {
 "use strict";
 const params = new URLSearchParams(location.search);
-const OVERLAY = ["giveaway", "calls", "hunt", "alerts", "stream"].includes(params.get("overlay")) ? params.get("overlay") : null;
+const OVERLAY = ["giveaway", "calls", "hunt", "alerts", "stream", "all"].includes(params.get("overlay")) ? params.get("overlay") : null;
 if (OVERLAY) document.body.classList.add("ov", "ovm-" + OVERLAY);
 // toolbot.live/raffle/<code> (the site serves this page for any address)
 const RAFFLE = OVERLAY ? "" : (location.pathname.match(/\/raffle\/([A-Za-z0-9]{6,20})\/?$/) || [])[1] || "";
@@ -3441,12 +3483,71 @@ if (OVERLAY) {
     while ($("ovsNotes").children.length > 3) $("ovsNotes").firstChild.remove();
     setTimeout(() => { n.classList.add("out"); setTimeout(() => n.remove(), 700); }, 6000);
   };
-  if (key) {
+  if (key && OVERLAY === "all") setTimeout(() => ovAllStart(key, { onGiveaway, onCalls, onHunt, onAlert, onNote }), 0);   // after the rest of the page's script has run
+  else if (key) {
     const suffix = { calls: "-c", hunt: "-h", alerts: "-a", stream: "-a", giveaway: "-g" }[OVERLAY], handle = { calls: onCalls, hunt: onHunt, alerts: onAlert, stream: onNote, giveaway: onGiveaway }[OVERLAY];
     const topic = key + suffix;
     const es = new EventSource(`${NTFY}${topic}/sse?since=10m`);
     es.onmessage = ev => { try { const m = JSON.parse(ev.data); if (m.event === "message" && m.message) handle(JSON.parse(m.message)); } catch (e) {} };
   } else els.empty.textContent = "This overlay link is missing your channel. Copy it again from the OBS overlay panel.";
+}
+
+// ---------- all-in-one OBS overlay (?overlay=all&ch=channel) ----------
+// One 1920 x 1080 Browser source: chat and small notes on one side, the giveaway / slot calls / bonus hunt panels stacked on
+// the other, big alerts top-centre. The streamer's switches live on the bot (/ovcfg), so changing them in Settings updates
+// the overlay live (Settings sends a "reload your switches" ping through ntfy; the overlay also re-reads them every 10 min).
+const OV_DEF = { chat: 1, notes: 1, alerts: 0, giveaway: 1, calls: 1, hunt: 1, raids: 1, side: "left", size: 100, psize: 100, lines: 10, fade: 0 };
+var ovCfg = { ...OV_DEF };
+function ovAllStart(key, h) {
+  const slug = chanSlug(params.get("ch"));
+  const col = document.createElement("div"); col.id = "ovCol";
+  const panel = el => { const w = document.createElement("div"); w.className = "ovp"; w.hidden = true; w.append(el); col.append(w); return w; };
+  const P = { giveaway: panel(document.querySelector("#toolsPage .stage")), calls: panel($("ovCalls")), hunt: panel($("ovHunt")) };
+  document.body.append($("ovStream"), $("ovAlert"), col);
+  const last = { g: null, c: null, h: null, hChangedAt: 0 }; let gHold = 0;
+  const FRESH = 150000;   // the tools page re-sends its state every minute; nothing for this long means it was closed
+  const fresh = d => d && Date.now() - (d.at || 0) < FRESH;
+  const unopened = d => d.items.some(i => String(i[4]).trim() === "");
+  const want = {
+    giveaway: () => rolling || Date.now() < gHold || (fresh(last.g) && last.g.open && last.g.n > 0),
+    calls: () => fresh(last.c) && (last.c.open || !!last.c.now),
+    hunt: () => fresh(last.h) && last.h.items.length > 0 && (unopened(last.h) || Date.now() - last.hChangedAt < 90000),
+  };
+  const show = (w, on) => {
+    if (on) { clearTimeout(w._t); if (w.hidden) { w.hidden = false; void w.offsetWidth; } w.classList.add("in"); }
+    else if (!w.hidden && w.classList.contains("in")) { w.classList.remove("in"); w._t = setTimeout(() => { w.hidden = true; }, 750); }
+  };
+  const update = () => { for (const k in P) show(P[k], !!ovCfg[k] && !!want[k]()); };
+  const apply = () => {
+    document.body.classList.toggle("ovs-right", ovCfg.side === "right");
+    document.body.classList.toggle("ovs-nochat", !ovCfg.chat);
+    if (!ovCfg.chat) $("ovsChat").replaceChildren();
+    if (!ovCfg.notes) $("ovsNotes").replaceChildren();
+    $("ovStream").style.fontSize = 22 * ovCfg.size / 100 + "px";
+    col.style.setProperty("--ps", ovCfg.psize / 100);
+    OVS_MAX = ovCfg.lines; OVS_FADE = ovCfg.fade * 1000;
+    update();
+  };
+  const load = async () => {
+    try {
+      const j = await (await fetchWithTimeout(`${BOT_URL}/ovcfg?ch=${encodeURIComponent(slug)}`, 10000)).json();
+      if (j.ok) { for (const k in ovCfg) delete ovCfg[k]; Object.assign(ovCfg, OV_DEF, j.cfg || {}); }
+    } catch (e) {}
+    apply();
+  };
+  load(); setInterval(load, 600000); setInterval(update, 5000);
+  const es = new EventSource(`${NTFY}${["-g", "-c", "-h", "-a", "-o"].map(x => key + x).join(",")}/sse?since=10m`);
+  es.onmessage = ev => {
+    let m, d; try { m = JSON.parse(ev.data); if (m.event !== "message" || !m.message) return; d = JSON.parse(m.message); } catch (e) { return; }
+    if (!d.at) d.at = (m.time || 0) * 1000;
+    if (d.t === "o") { if (Date.now() - d.at < 60000) load(); return; }
+    if (d.t === "a") { if (ovCfg.notes) h.onNote(d); if (ovCfg.alerts) h.onAlert(d); return; }
+    if (d.t === "roll") { gHold = Math.max(gHold, d.at + 90000); update(); h.onGiveaway(d); }   // show first, so the reel has its size before it spins
+    else if (d.t === "g") { last.g = d; h.onGiveaway(d); }
+    else if (d.t === "c") { last.c = d; h.onCalls(d); }
+    else if (d.t === "h") { if (!last.h || JSON.stringify(d.items) !== JSON.stringify(last.h.items)) last.hChangedAt = d.at; last.h = d; h.onHunt(d); }
+    update();
+  };
 }
 
 // ---------- chat bot ----------
@@ -3971,6 +4072,7 @@ if (params.has("settings")) {
     $("setName").textContent = streamer.name || streamer.slug; $("setChan").textContent = "kick.com/" + streamer.slug;
     $("setOvG").value = `${ovBase}?overlay=giveaway&ch=${streamer.slug}`; $("setOvC").value = `${ovBase}?overlay=calls&ch=${streamer.slug}`;
     $("setOvH").value = `${ovBase}?overlay=hunt&ch=${streamer.slug}`; $("setOvA").value = `${ovBase}?overlay=alerts&ch=${streamer.slug}`; ovsSetLink();
+    $("setOvAll").value = `${ovBase}?overlay=all&ch=${streamer.slug}`; ovAllLoad();
     $("setLeave").hidden = $("setLeaveMsg").hidden = streamer.slug === "jaydab4ngnt";   // the home channel keeps the bot
     $("setExpTab").hidden = !isOwner();
     $("setExpList").replaceChildren(...(EXPERIMENTS.length ? EXPERIMENTS.map(([id, label, about, setup]) => {
@@ -3992,6 +4094,37 @@ if (params.has("settings")) {
     const inp = $(b.dataset.copy); inp.select();
     (navigator.clipboard ? navigator.clipboard.writeText(inp.value) : Promise.reject()).then(() => { b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy"), 1500); }).catch(() => document.execCommand("copy"));
   }));
+  // all-in-one overlay switches: saved on the bot, then a ping through ntfy tells an open overlay to re-read them
+  const ovAll = { ...OV_DEF }; let ovAllTimer = null;
+  const ovAllFill = () => {
+    document.querySelectorAll("[data-ovc]").forEach(c => (c.checked = !!ovAll[c.dataset.ovc]));
+    document.querySelectorAll("[data-ovn]").forEach(i => { if (document.activeElement !== i) i.value = ovAll[i.dataset.ovn]; });
+    document.querySelectorAll("#setOvSide button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.side === ovAll.side)));
+  };
+  window.ovAllLoad = async () => {
+    ovAllFill();
+    try { const j = await (await fetchWithTimeout(`${BOT_URL}/ovcfg?ch=${encodeURIComponent(streamer.slug)}`, 10000)).json(); if (j.ok) Object.assign(ovAll, j.cfg || {}); } catch (e) {}
+    ovAllFill();
+  };
+  const ovAllSave = () => {
+    clearTimeout(ovAllTimer); $("setOvAllMsg").textContent = "Saving…";
+    ovAllTimer = setTimeout(async () => {
+      try {
+        const r = await fetchWithTimeout(BOT_URL + "/ovcfg", 15000, { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + streamer.tok }, body: JSON.stringify({ cfg: ovAll }) });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok || !j.ok) throw new Error(j.error === "signin" ? "Sign in again to save." : j.error || "Couldn't save.");
+        fetch(NTFY + chanKey(streamer.slug) + "-o", { method: "POST", body: JSON.stringify({ t: "o", at: Date.now() }) }).catch(() => {});
+        $("setOvAllMsg").textContent = "Saved. An open overlay updates within a few seconds.";
+      } catch (e) { $("setOvAllMsg").textContent = e.message || "Couldn't save. Try again."; }
+    }, 500);
+  };
+  document.querySelectorAll("[data-ovc]").forEach(c => c.addEventListener("change", () => { ovAll[c.dataset.ovc] = c.checked ? 1 : 0; ovAllSave(); }));
+  document.querySelectorAll("[data-ovn]").forEach(i => i.addEventListener("change", () => {
+    const n = Math.round(Number(i.value)), lo = Number(i.min), hi = Number(i.max);
+    if (!(n >= lo && n <= hi)) { i.value = ovAll[i.dataset.ovn]; $("setOvAllMsg").textContent = `Pick a number from ${lo} to ${hi}.`; return; }
+    ovAll[i.dataset.ovn] = n; ovAllSave();
+  }));
+  document.querySelectorAll("#setOvSide button").forEach(b => b.addEventListener("click", () => { ovAll.side = b.dataset.side; ovAllFill(); ovAllSave(); }));
   $("setLeave").addEventListener("click", async () => {
     const b = $("setLeave");
     if (b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to remove ToolBot"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Remove ToolBot from my channel"; }, 3000); return; }
@@ -5026,13 +5159,14 @@ async function raidRoom(slug) {
 // Stream overlay chat: Kick-style lines, newest at the bottom; deleted messages and banned users' lines go away.
 if (OVERLAY === "stream" && params.get("side") === "right") document.body.classList.add("ovs-right");   // &side=right puts it on the right
 if (OVERLAY === "stream" && Number(params.get("size")) >= 50 && Number(params.get("size")) <= 300) document.getElementById("ovStream").style.fontSize = 22 * Number(params.get("size")) / 100 + "px";   // &size=130 makes it 30% bigger
-const OVS_MAX = Math.min(30, Math.max(1, Math.round(Number(params.get("lines"))) || 10)), OVS_FADE = Math.max(0, Number(params.get("fade")) || 0) * 1000;   // &fade=60 hides lines after 60 seconds
+let OVS_MAX = Math.min(30, Math.max(1, Math.round(Number(params.get("lines"))) || 10)), OVS_FADE = Math.max(0, Number(params.get("fade")) || 0) * 1000;   // &fade=60 hides lines after 60 seconds
 let ovsSlug = "";   // the overlay's channel, for its own sub badges
 function ovsChat(m) {
   const box = document.getElementById("ovsChat"); if (!box) return;
   let d = m.data; try { if (typeof d === "string") d = JSON.parse(d); } catch (e) { return; }
   d = d || {};
   if (m.event === "App\\Events\\ChatMessageEvent") {
+    if (OVERLAY === "all" && !ovCfg.chat) return;
     const s = d.sender || {}, idt = s.identity || {}, name = String(s.username || "").trim(), text = String(d.content || "");
     if (!name || !text) return;
     const line = document.createElement("div"); line.className = "ovs-line"; line.dataset.id = String(d.id || ""); line.dataset.user = name.toLowerCase();
@@ -5052,7 +5186,7 @@ function ovsChat(m) {
   } else if (m.event === "App\\Events\\ChatroomClearEvent") box.replaceChildren();
 }
 async function watchRaids(slug) {
-  const raids = params.get("raids") !== "0", chat = OVERLAY === "stream"; ovsSlug = slug;
+  const raids = params.get("raids") !== "0", chat = OVERLAY === "stream" || OVERLAY === "all"; ovsSlug = slug;
   let room = null, wait = 15000;
   while (!(room = await raidRoom(slug))) { await new Promise(r => setTimeout(r, wait)); wait = Math.min(300000, wait * 2); }
   let keys = [], fails = 0;
@@ -5069,7 +5203,7 @@ async function watchRaids(slug) {
       else if (m.event === "pusher:error") { keys.shift(); try { s.close(); } catch (e) {} }
       else {
         if (chat) ovsChat(m);
-        const r = raids && raidFrom(m); if (r) thankRaid(slug, r);
+        const r = (OVERLAY === "all" ? !!ovCfg.raids : raids) && raidFrom(m); if (r) thankRaid(slug, r);
       }
     };
     s.onclose = () => setTimeout(open, Math.min(60000, 2000 * 2 ** Math.min(fails++, 5)));
