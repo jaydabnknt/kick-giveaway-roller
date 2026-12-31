@@ -106,6 +106,8 @@ async function udbLink(env, kick, fields) {
   await env.STORE.put("moddb", JSON.stringify(list));
   return true;
 }
+const OVCFG_BOOL = ["chat", "notes", "alerts", "giveaway", "calls", "hunt", "raids"];
+const OVCFG_NUM = [["size", 50, 300], ["psize", 50, 200], ["lines", 1, 30], ["fade", 0, 600]];
 async function streamerSession(req, env) {
   const t = bearer(req);
   return t.length > 20 ? await env.STORE.get("ss:" + t, "json") : null;
@@ -222,6 +224,8 @@ function chatDb(env) {
     // ideas from the site's Feedback page (no sign-in; ip is a salted hash, only used to slow down spam)
     env.DB.prepare("CREATE TABLE IF NOT EXISTS feedback (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, idea TEXT, at INTEGER, ip TEXT)"),
     env.DB.prepare("CREATE INDEX IF NOT EXISTS feedback_ip ON feedback (ip, at)"),
+    // the all-in-one OBS overlay's switches, per channel (which parts show, chat size, side)
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS ovcfg (ch TEXT PRIMARY KEY, data TEXT, at INTEGER)"),
   ]).then(async () => {   // columns added later (name colour, badges); "duplicate column" just means they're there
     for (const sql of ["ALTER TABLE users ADD COLUMN color TEXT", "ALTER TABLE msgs ADD COLUMN badges TEXT"]) await env.DB.prepare(sql).run().catch(() => {});
   }).catch(e => { dbReady = null; throw e; });
@@ -1262,6 +1266,23 @@ export default {
         return json({ ok: true });
       }
       return json({ ok: false, error: "bad event" }, 400);
+    }
+    if (url.pathname === "/ovcfg") {   // the all-in-one OBS overlay's switches: anyone can read a channel's, only its streamer can change them
+      const db = await chatDb(env).catch(() => null); if (!db) return json({ ok: false, error: "The database isn't set up yet." }, 503);
+      if (req.method === "POST") {
+        const me = await streamerSession(req, env); if (!me || !me.slug) return json({ ok: false, error: "signin" }, 401);
+        const b = await req.json().catch(() => ({})), c = b.cfg || {}, out = {};
+        for (const k of OVCFG_BOOL) if (k in c) out[k] = c[k] ? 1 : 0;
+        if (["left", "right"].includes(c.side)) out.side = c.side;
+        for (const [k, lo, hi] of OVCFG_NUM) if (k in c) { const n = Math.round(Number(c[k])); if (!(n >= lo && n <= hi)) return json({ ok: false, error: "bad " + k }, 400); out[k] = n; }
+        await db.prepare("INSERT INTO ovcfg (ch, data, at) VALUES (?,?,?) ON CONFLICT(ch) DO UPDATE SET data=excluded.data, at=excluded.at").bind(String(me.slug).toLowerCase(), JSON.stringify(out), Date.now()).run();
+        return json({ ok: true, cfg: out });
+      }
+      const slug = clean(url.searchParams.get("ch"), 40).toLowerCase().replace(/^@/, "");
+      if (!/^[a-z0-9_-]{1,40}$/.test(slug)) return json({ ok: false, error: "bad channel" }, 400);
+      const row = await db.prepare("SELECT data FROM ovcfg WHERE ch = ?").bind(slug).first();
+      let cfg = {}; try { cfg = row ? JSON.parse(row.data) : {}; } catch (e) {}
+      return json({ ok: true, cfg });
     }
     if (url.pathname === "/room") {   // a channel's chatroom number, so OBS overlays can watch chat for raids
       if (req.method === "POST") {
