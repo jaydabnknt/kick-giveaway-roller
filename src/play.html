@@ -667,6 +667,7 @@
       !me ? h('button', { class: 'btn primary wide ready', onclick: () => act('join') }, '🃏 Join the game')
         : isHost ? h('button', { class: 'btn primary wide' + (ready ? ' ready' : ''), disabled: !ready, onclick: () => act('start') }, ready ? `▶ Start (${S.players.length} players)` : h('span', { class: 'waitdots' }, 'Waiting for players ', h('i'), h('i'), h('i')))
         : h('div', { class: 'box', style: 'text-align:center;color:var(--muted)' }, `Waiting for ${host ? host.name : 'the host'} to start `, h('span', { class: 'waitdots' }, h('i'), h('i'), h('i'))),
+      S.free ? h('div', { class: 'box', style: 'text-align:center', text: '🆓 Free game, no prize' }) : null,
       S.prize ? h('div', { class: 'box nana', text: `🍌 The winner gets ${S.prize} bananas` }) : null,
       me ? h('button', { class: 'btn danger wide', onclick: () => act('leave') }, 'Leave') : null,
       h('div', { class: 'box' }, h('h2', null, 'How to play'), h('ul', { class: 'rules' },

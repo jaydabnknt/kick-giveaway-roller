@@ -282,7 +282,7 @@ function ccView(g, s, uid) {
     hand: me ? me.hand : null, drew: !!(me && playing && s.cur === uid && s.drawn),
     yelled: !!(me && yell[String(uid)]),
     uncalled: playing ? s.players.filter((p) => p.hand.length === 1 && !yell[String(p.id)]).map((p) => p.id) : [],
-    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null, prize: s.prize ? bnFmt(s.prize) : null,
+    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null, prize: s.prize ? bnFmt(s.prize) : null, free: s.free ? 1 : 0,
     under: (s.pile || []).slice(-4, -1), // the cards just below the top, so the pile looks like a pile
     pileN: (s.pile || []).length,
     turnEndsAt: playing ? s.turnAt + ccTurnMs(s) : null, now: Date.now(), me: uid, max: CC_MAX,
@@ -291,7 +291,7 @@ function ccView(g, s, uid) {
 
 function ccPostText(s, byName) {
   const names = s.players.map((p) => esc(p.name));
-  if (s.status === 'lobby') return `🃏 <b>Color Clash</b>\nStarted by ${byName}\n\n👥 <b>Players (${names.length}/${CC_MAX})</b>\n${names.join('\n') || '–'}\n\n${s.prize ? `🍌 The winner gets <b>${bnFmt(s.prize)} bananas</b>.\n\n` : ''}Tap <b>Play</b> to join. The person who started it begins the game once everyone's in.`;
+  if (s.status === 'lobby') return `🃏 <b>Color Clash</b>\nStarted by ${byName}\n\n👥 <b>Players (${names.length}/${CC_MAX})</b>\n${names.join('\n') || '–'}\n\n${s.prize ? `🍌 The winner gets <b>${bnFmt(s.prize)} bananas</b>.\n\n` : s.free ? '🆓 Free game, no prize.\n\n' : ''}Tap <b>Play</b> to join. The person who started it begins the game once everyone's in.`;
   if (s.status === 'play') return `🃏 <b>Color Clash is on!</b>\n\n👥 ${names.join(', ')}\n\nTap <b>Watch</b> to follow the game.`;
   if (s.status === 'cancelled') return '🃏 <b>Color Clash</b>\n\nThis game was closed. Start a new one with /clash.';
   return s.winner ? `🃏 <b>Color Clash</b>\n\n🏆 <b>${esc(s.winner.name)}</b> won!${s.prize ? `\n🍌 <b>+${bnFmt(s.prize)} bananas</b>${s.winner.linked ? '' : '. Send /connect to connect your Kick account and collect them.'}` : ''}\n\nStart another with /clash.` : '🃏 <b>Color Clash</b>\n\nGame over. Start another with /clash.';
@@ -312,23 +312,31 @@ async function ccStartCmd(env, msg, ctx) {
   const say = (text, kb) => tg(env, 'sendMessage', { chat_id: chatId, ...where, parse_mode: 'HTML', text, ...(kb ? { reply_markup: kb } : {}), reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
   if (!['group', 'supergroup'].includes(msg.chat.type)) return say('Color Clash is played in groups. Add me to a group and type /clash there.');
   if (!msg.from || (msg.sender_chat && msg.sender_chat.id === chatId)) return say('Send /clash as yourself (not as the group) so I know who is playing.');
-  const open = await db(env, "SELECT id FROM cc_games WHERE chat_id=? AND status IN ('lobby','play') AND updated > ? ORDER BY id DESC LIMIT 1", chatId, Date.now() - 2 * 3600000).first();
-  if (open) return say('There is already a game here. Tap below to join or watch it.', { inline_keyboard: [[{ text: '🃏 Open the game', url: await ccLink(env, open.id) }]] });
-  // who may open a game here is a group setting (cc_start); joining is always open to everyone
-  const who = (await gtSettings(env, chatId)).cc_start;
+  // Who may open a normal game is a group setting (cc_start). Everyone else's /clash opens a free game instead (no prize),
+  // unless the group switched free games off (cc_free). Joining is always open to everyone.
+  const set = await gtSettings(env, chatId), who = set.cc_start;
+  let free = false;
   if (who !== 'all') {
     const m = await tg(env, 'getChatMember', { chat_id: chatId, user_id: msg.from.id }), st = m.ok ? m.result.status : '';
-    if (!(st === 'creator' || (who === 'admin' && st === 'administrator'))) {
-      const r = await say(who === 'owner' ? 'Only the group owner can start a game here.' : 'Only admins can start a game here.');
-      const ids = r && r.ok ? [msg.message_id, r.result.message_id] : [msg.message_id];
-      const p = new Promise((ok) => setTimeout(ok, 5000)).then(() => tg(env, 'deleteMessages', { chat_id: chatId, message_ids: ids })).catch(() => {});
-      if (ctx && ctx.waitUntil) ctx.waitUntil(p);
-      return;
-    }
+    free = !(st === 'creator' || (who === 'admin' && st === 'administrator'));
+  }
+  const prize = !free && msg.from.id === (await ownerId(env)) ? await ccPrize(env) : 0;   // only the bot owner's games pay bananas
+  // One game with a prize and one without can be open at the same time, so a free game never blocks the prize one.
+  // Without a prize to offer, a prize game that is still waiting for players comes first: join that one.
+  const { results: going } = await db(env, "SELECT id, status, json_extract(state, '$.prize') AS prize FROM cc_games WHERE chat_id=? AND status IN ('lobby','play') AND updated > ? ORDER BY id DESC", chatId, Date.now() - 2 * 3600000).all();
+  const open = prize ? going.find((g) => g.prize) : going.find((g) => g.prize && g.status === 'lobby') || going.find((g) => !g.prize) || (free && !set.cc_free && going[0]);
+  if (open) return say('There is already a game here. Tap below to join or watch it.', { inline_keyboard: [[{ text: '🃏 Open the game', url: await ccLink(env, open.id) }]] });
+  if (free && !set.cc_free) {
+    const r = await say(who === 'owner' ? 'Only the group owner can start a game here.' : 'Only admins can start a game here.');
+    const ids = r && r.ok ? [msg.message_id, r.result.message_id] : [msg.message_id];
+    const p = new Promise((ok) => setTimeout(ok, 5000)).then(() => tg(env, 'deleteMessages', { chat_id: chatId, message_ids: ids })).catch(() => {});
+    if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+    return;
   }
   const now = Date.now(), byName = gwWho(msg.from);
-  const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(await gtSettings(env, chatId)) };
-  if (msg.from.id === (await ownerId(env))) s.prize = await ccPrize(env);   // only the owner's games pay bananas
+  const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(set) };
+  if (prize) s.prize = prize;
+  if (free) s.free = 1;
   const ins = await db(env, 'INSERT INTO cc_games (chat_id, thread_id, host_id, status, state, v, created, updated, chat_title, by_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
     chatId, where.message_thread_id || null, msg.from.id, 'lobby', JSON.stringify(s), 1, now, now, msg.chat.title || '', byName).run();
   const g = { id: ins.meta.last_row_id, chat_id: chatId, by_name: byName };
