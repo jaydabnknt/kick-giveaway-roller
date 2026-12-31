@@ -1308,6 +1308,15 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
         <p class="hint" id="dbNanaMsg" role="status" hidden></p>
       </section>
       <section class="cp-box">
+        <h3>Color Clash prize</h3>
+        <p class="hint">What the winner gets when you start the game. 0 means no prize. Counts from your next /clash.</p>
+        <form id="dbPrizeForm" style="display:grid;gap:10px">
+          <input type="text" id="dbPrize" aria-label="Bananas for the winner" inputmode="decimal" autocomplete="off" maxlength="10">
+          <div class="row"><button class="btn primary" type="submit" id="dbPrizeGo">Save</button></div>
+        </form>
+        <p class="hint" id="dbPrizeMsg" role="status" hidden></p>
+      </section>
+      <section class="cp-box">
         <h3>Latest payments</h3>
         <div id="dbNanas" class="dash-list"></div>
       </section>
@@ -4547,9 +4556,18 @@ if (params.has("admin")) {
   async function nanaList() {
     try {
       const j = await api("nanas");
+      if (document.activeElement !== $("dbPrize")) $("dbPrize").value = j.prize;
       $("dbNanas").replaceChildren(...(j.list.length ? j.list.map(x => item(x.who + " · " + x.n + " 🍌", [x.why, gwWhen(x.at) + " (" + ago(x.at) + ")", x.waiting ? "waiting for them to connect Kick" : ""].filter(Boolean).join(" · "), [])) : [empty("No bananas paid yet.")]));
     } catch (e) { if (e.message !== "signin") $("dbNanas").replaceChildren(empty("Couldn't load: " + e.message)); }
   }
+  $("dbPrizeForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const m = $("dbPrizeMsg"), say = (t, bad) => { m.textContent = t; m.hidden = !t; m.style.color = bad ? "#ff6b6b" : "var(--accent)"; };
+    $("dbPrizeGo").disabled = true; say("");
+    try { const j = await api("nanaprize", { amt: $("dbPrize").value.trim() }); $("dbPrize").value = j.prize; say(j.prize ? "Saved. The winner of your next game gets " + j.prize + " bananas." : "Saved. No prize from your next game."); }
+    catch (x) { if (x.message !== "signin") say(x.message, true); }
+    $("dbPrizeGo").disabled = false;
+  });
   let nanaKey = "";   // one per send: kept after an error, so trying again can't pay twice
   const nanaMsg = (t, bad) => { $("dbNanaMsg").textContent = t; $("dbNanaMsg").hidden = !t; $("dbNanaMsg").style.color = bad ? "#ff6b6b" : "var(--accent)"; };
   for (const id of ["dbNanaName", "dbNanaAmt"]) $(id).addEventListener("input", () => { nanaKey = ""; });
