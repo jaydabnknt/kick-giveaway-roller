@@ -156,7 +156,7 @@ export default {
           { command: 'raffle', description: 'Start a raffle' },
           { command: 'clash', description: 'Play Color Clash' },
           { command: 'bananas', description: 'Your bananas' },
-          { command: 'tip', description: 'Tip bananas' },
+          { command: 'bip', description: 'Tip bananas' },
           { command: 'rain', description: 'Rain bananas' },
           { command: 'giveaway', description: 'Give away bananas' },
           { command: 'connect', description: 'Link Kick account' },
@@ -168,7 +168,7 @@ export default {
         commands: [{ command: 'connect', description: 'Link Kick account' },
           { command: 'clash', description: 'Play Color Clash' },
           { command: 'bananas', description: 'Your bananas' },
-          { command: 'tip', description: 'Tip bananas' },
+          { command: 'bip', description: 'Tip bananas' },
           { command: 'rain', description: 'Rain bananas' },
           { command: 'giveaway', description: 'Give away bananas' }],
         scope: { type: 'all_group_chats' },
@@ -653,7 +653,7 @@ async function bnSend(env, msg) {
   if (!w.meta.changes) return;
   return say(`🍌 ${gwWho(u)} got <b>${bnFmt(amt)} bananas</b>!` + ((await connectedAs(env, u.id)) ? '' : ' Send /connect to connect your Kick account and collect them.'));
 }
-/* People spend their own bananas: /tip, /rain and /giveaway. Only someone with a connected Kick account has a balance to spend.
+/* People spend their own bananas: /bip, /rain and /giveaway. Only someone with a connected Kick account has a balance to spend.
    Every check that they have enough is inside the same SQL statement that takes it, so two commands at once can't overspend.
    A rain or giveaway takes the whole amount from the starter first (the "pot"), and pays all of it out when the time is up. */
 const BN_JOIN_GAP_MS = 3000;
@@ -668,8 +668,8 @@ async function bnTip(env, msg) {
   if (!msg.from || msg.from.is_bot || msg.sender_chat) return;
   const say = bnReply(env, msg), args = (msg.text || '').trim().split(/\s+/).slice(1), amt = bnAmount(args[args.length - 1]);
   const t = await gtTarget(env, msg, args);
-  if (t && t.missing) return say(`I don't know who ${esc(t.missing)} is yet. Reply to one of their messages with <code>/tip 0.5</code> instead.`);
-  if (!amt || !t || !t.user) return say('Reply to someone with <code>/tip 0.5</code>, or write <code>/tip @name 0.5</code>.');
+  if (t && t.missing) return say(`I don't know who ${esc(t.missing)} is yet. Reply to one of their messages with <code>/bip 0.5</code> instead.`);
+  if (!amt || !t || !t.user) return say('Reply to someone with <code>/bip 0.5</code>, or write <code>/bip @name 0.5</code>.');
   const u = t.user;
   if (u.chan || u.is_bot) return say('Bananas can only go to a person.');
   const me = await bnMe(env, msg.from.id);
@@ -1390,7 +1390,7 @@ async function onGroupMessage(msg, env, ctx) {
   if (cmd === '/tbgw' || cmd.startsWith('/tbgw@')) return gwStart(env, msg, ctx);
   if (cmd === '/raffle' || cmd.startsWith('/raffle@')) return rafStart(env, msg, ctx);
   if (cmd === '/clash' || cmd.startsWith('/clash@')) return ccStartCmd(env, msg, ctx);
-  if (cmd === '/tip' || cmd.startsWith('/tip@')) return bnTip(env, msg);
+  if (cmd === '/bip' || cmd.startsWith('/bip@')) return bnTip(env, msg);
   if (cmd === '/rain' || cmd.startsWith('/rain@')) return bnPotStart(env, msg, ctx, 'rain');
   if (cmd === '/giveaway' || cmd.startsWith('/giveaway@')) return bnPotStart(env, msg, ctx, 'giveaway');
   if (cmd === '/sendbananas' || cmd.startsWith('/sendbananas@')) return bnSend(env, msg);
@@ -1441,7 +1441,7 @@ async function onMessage(msg, env, ctx) {
   if (/^\/help(@\w+)?$/i.test(text) || text === '/start help') return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: gtHelpText(), link_preview_options: { is_disabled: true } });
 
   // /connect and /bananas are for everyone, not only people with access to the alerts
-  if (/^\/tip(@\w+)?(\s|$)/i.test(text)) return bnTip(env, msg);
+  if (/^\/bip(@\w+)?(\s|$)/i.test(text)) return bnTip(env, msg);
   if (/^\/(rain|giveaway)(@\w+)?(\s|$)/i.test(text)) return bnPotStart(env, msg, ctx, /^\/rain/i.test(text) ? 'rain' : 'giveaway');
   if (/^\/sendbananas(@\w+)?(\s|$)/i.test(text) && userId === (await ownerId(env))) return bnSend(env, msg);
   if (/^\/bananas(@\w+)?$/i.test(text)) return tg(env, 'sendMessage', { chat_id: userId, parse_mode: 'HTML', text: await bnText(env, msg.from) });
@@ -2141,7 +2141,7 @@ const GT_CMDS = [
   ['execute', 'ToolBot', 'all', 'Execute someone (just for fun)'],
   ['clash', 'ToolBot', 'all', 'Play Color Clash, a card game, with the group'],
   ['bananas', 'ToolBot', 'all', 'See how many bananas you have'],
-  ['tip', 'ToolBot', 'all', 'Tip someone bananas: reply with /tip 0.5, or /tip @name 0.5'],
+  ['bip', 'ToolBot', 'all', 'Tip someone bananas: reply with /bip 0.5, or /bip @name 0.5'],
   ['rain', 'ToolBot', 'all', 'Share your bananas with everyone who taps: /rain 1, or /rain 1 5m'],
   ['giveaway', 'ToolBot', 'all', 'Give away your bananas: /giveaway 1 2 10m (1 banana, 2 winners, 10 minutes)'],
 ];
@@ -2898,7 +2898,7 @@ async function gtMessage(env, msg, ctx) {
     const cmd = m[1].toLowerCase();
     if (!GT_INFO[cmd]) return false;
     if (s.off.includes(cmd)) return true; // switched off in this group: ignore it
-    if (['tbgw', 'connect', 'execute', 'raffle', 'clash', 'bananas', 'tip', 'rain', 'giveaway'].includes(cmd)) return false; // handled by ToolBot's own code
+    if (['tbgw', 'connect', 'execute', 'raffle', 'clash', 'bananas', 'bip', 'rain', 'giveaway'].includes(cmd)) return false; // handled by ToolBot's own code
     const args = (msg.text || '').trim().split(/\s+/).slice(1);
     await gtCommand(env, msg, ctx, cmd, args, s);
     return true;
