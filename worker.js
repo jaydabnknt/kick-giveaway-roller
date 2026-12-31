@@ -1154,6 +1154,28 @@ export default {
           return json({ ok: true, gws, more: results.length === 50 });
         } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
       }
+      if (op === "nanas" || op === "nanasend") {   // bananas: every payment, and sending some to a Kick account (owner's dashboard only)
+        if (!env.TGDB) return json({ ok: false, error: "The Telegram bot's database isn't connected." }, 500);
+        try {
+          if (op === "nanasend") {
+            if (req.method !== "POST") return json({ ok: false, error: "post" }, 405);
+            const t = String(b.amt == null ? "" : b.amt).trim().replace(",", "."), amt = /^\d{1,6}(\.\d{1,3})?$/.test(t) ? Math.round(Number(t) * 1000) : 0;
+            if (!(amt > 0 && amt <= 10000000)) return json({ ok: false, error: "Type an amount from 0.001 to 10000." }, 400);
+            if (!/^[A-Za-z0-9]{12,40}$/.test(b.key || "")) return json({ ok: false, error: "Reload the page and try again." }, 400);
+            let id;
+            try { id = await broadcasterId(env, b.name); }
+            catch (e) { return json({ ok: false, error: /channel not found|bad channel/.test(e.message) ? "There's no Kick account with that name." : "Kick didn't answer. Try again." }, 400); }
+            const who = String(b.name).trim().replace(/^@/, "").slice(0, 40);
+            // key is made by the page for each send, so a double tap or a retry can't pay twice
+            await env.TGDB.prepare("INSERT OR IGNORE INTO bananas (ref, kick_id, amt, why, at, who) VALUES (?,?,?,?,?,?)").bind("web" + b.key, Number(id), amt, "Sent by Jay", Date.now(), who).run();
+            return json({ ok: true, who, n: amt / 1000 });
+          }
+          const { results } = await env.TGDB.prepare(`SELECT b.id, b.amt, b.why, b.at, b.kick_id, b.who, t.username AS tu, t.name AS tn,
+            (SELECT c.kick_name FROM connects c WHERE c.kick_id = b.kick_id AND c.done = 1 ORDER BY c.created DESC LIMIT 1) AS kn
+            FROM bananas b LEFT JOIN tgusers t ON t.user_id = b.tg_id ORDER BY b.id DESC LIMIT 100`).all();
+          return json({ ok: true, list: results.map(r => ({ n: r.amt / 1000, why: r.why, at: r.at, waiting: !r.kick_id, who: r.kn || r.who || (r.tu ? "@" + r.tu : r.tn) || "Someone" })) });
+        } catch (e) { return json({ ok: false, error: String(e.message || e).slice(0, 200) }, 500); }
+      }
       if (op === "tgchats" || op === "tgchat") {   // every Telegram group and channel the Telegram bot is in or was in (owner's dashboard only)
         if (!env.TGDB) return json({ ok: false, error: "The Telegram bot's database isn't connected." }, 500);
         try {
