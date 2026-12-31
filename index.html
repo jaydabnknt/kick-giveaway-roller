@@ -3845,7 +3845,7 @@ if (params.has("settings") && !OVERLAY) {
         if (typeof j.bananas === "number") {   // the balance and where it came from
           const box = document.createElement("div"); box.className = "nana-box";
           box.append(Object.assign(document.createElement("b"), { textContent: `🍌 ${j.bananas} bananas` }));
-          box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: !j.telegram ? "Connect Telegram to receive the bananas you win there." : "Win them in some of ToolBot's Telegram games. In groups you can also /tip, /rain and /giveaway them." }));
+          box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: !j.telegram ? "Connect Telegram to receive the bananas you win there." : "Win them in some of ToolBot's Telegram games. In groups you can also /bip, /rain and /giveaway them." }));
           for (const x of j.bananaLog || []) {
             const r = document.createElement("div"); r.className = "nana-row";
             r.append(Object.assign(document.createElement("span"), { textContent: x.why || "" }), Object.assign(document.createElement("time"), { textContent: new Date(x.at).toLocaleDateString() }), Object.assign(document.createElement("b"), { className: x.n < 0 ? "out" : "", textContent: (x.n > 0 ? "+" : "") + x.n }));
