@@ -410,6 +410,11 @@ body.ovs-right .ovp:not(.in) { transform: translateX(-70px); }
 .ovp[hidden] { display: none; }
 body.ovm-all .reel-box { height: 360px; min-height: 0; }
 body.ovm-all .ov-alert:not([hidden]) { position: fixed; top: 7vh; left: 0; right: 0; margin: 0 auto; width: max-content; max-width: 50vw; }
+.menu .acct-nana { color: #ffd23a; font-weight: 700; }
+.nana-box { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 12px 14px; display: grid; gap: 6px; }
+.nana-box > b { font-size: 18px; color: #ffd23a; } .nana-box .hint { margin: 0; }
+.nana-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; font-size: 13px; padding-top: 6px; border-top: 1px solid var(--line); }
+.nana-row time { color: var(--muted); } .nana-row b { color: var(--accent); font-family: var(--mono); }
 .set-ovall { display: grid; gap: 10px; }
 .set-ovall .sw { display: flex; }
 .set-ovall .sw small { display: block; font-size: 12px; color: var(--muted); }
@@ -901,6 +906,7 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
 
 <nav class="menu acct-menu" id="acctMenu" hidden>
   <div class="acct-head" id="acctName"></div>
+  <a href="?settings" id="acctNana" class="acct-nana" hidden></a>
   <a href="?settings" id="acctSettings">Settings</a>
   <a href="?c=" id="acctCmds">My commands</a>
   <a href="#" id="acctOut" class="out">Sign out</a>
@@ -3609,7 +3615,19 @@ function streamerGate() {
 }
 // Top-right account button: the Kick profile picture, with Presets, My commands and Sign out.
 const acctMenu = $("acctMenu");
+// Bananas: ToolBot's own points, tied to the Kick account. The menu asks for the balance when it opens (at most once a minute).
+let nanaAt = 0;
+async function nanaLoad() {
+  const tok = streamer.tok || viewer.tok; if (!tok || Date.now() - nanaAt < 60000) return;
+  nanaAt = Date.now();
+  try {
+    const j = await (await fetchWithTimeout(BOT_URL + "/acct", 10000, { headers: { authorization: "Bearer " + tok } })).json();
+    if (j.ok) nanaShow(j.bananas);
+  } catch (e) { nanaAt = 0; }
+}
+function nanaShow(n) { $("acctNana").hidden = typeof n !== "number"; $("acctNana").textContent = `🍌 ${n} bananas`; }
 function setAcctMenu(open, from) {
+  if (open) nanaLoad();
   hideAnimated(acctMenu, open);
   document.querySelectorAll(".acct-btn").forEach(b => b.setAttribute("aria-expanded", String(open)));
   if (open && from) { const r = from.getBoundingClientRect(); acctMenu.style.top = (r.bottom + 8) + "px"; acctMenu.style.right = Math.max(12, innerWidth - r.right) + "px"; }
@@ -3791,6 +3809,7 @@ if (params.has("settings") && !OVERLAY) {
       const j = await r.json().catch(() => ({}));
       if (r.status === 401) { if (!streamer.tok) { try { localStorage.removeItem(AS_LS); } catch (e) {} atok = ""; } return connLoad(); }
       if (!j.ok) throw new Error(j.error || "the bot answered " + r.status);
+      if (typeof j.bananas === "number") nanaShow(j.bananas);
       lists.forEach(l => {
         const tgBtn = Object.assign(document.createElement("a"), { className: "btn primary", href: "https://t.me/LiveToolBot?start=connect", target: "_blank", rel: "noopener", textContent: "Connect" });
         const dcBtn = Object.assign(document.createElement("button"), { type: "button", className: "btn primary", textContent: j.discordReady ? "Connect" : "Soon" });
@@ -3805,6 +3824,17 @@ if (params.has("settings") && !OVERLAY) {
           } catch (e) { dcBtn.disabled = false; msg(e.message, "bad"); }
         });
         const items = [row("kick", "Kick", j.kick), row("telegram", "Telegram", j.telegram, tgBtn), row("discord", "Discord", j.discord, dcBtn)];
+        if (typeof j.bananas === "number") {   // the balance and where it came from
+          const box = document.createElement("div"); box.className = "nana-box";
+          box.append(Object.assign(document.createElement("b"), { textContent: `🍌 ${j.bananas} bananas` }));
+          box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: !j.telegram ? "Connect Telegram to receive the bananas you win there." : "Win them in ToolBot's games on Telegram." }));
+          for (const x of j.bananaLog || []) {
+            const r = document.createElement("div"); r.className = "nana-row";
+            r.append(Object.assign(document.createElement("span"), { textContent: x.why || "" }), Object.assign(document.createElement("time"), { textContent: new Date(x.at).toLocaleDateString() }), Object.assign(document.createElement("b"), { textContent: (x.n > 0 ? "+" : "") + x.n }));
+            box.append(r);
+          }
+          items.push(box);
+        }
         if (!j.telegram) items.push(Object.assign(document.createElement("p"), { className: "hint", textContent: "Telegram: tap Connect, then send /connect to @LiveToolBot and connect this same Kick account." }));
         if (!streamer.tok) {
           const out = Object.assign(document.createElement("button"), { type: "button", className: "btn", textContent: "Log out" });
