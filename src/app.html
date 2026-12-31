@@ -591,6 +591,9 @@
         sec('Color Clash'),
         card(
           note('Rules for <code>/clash</code> games in this group. A game uses the rules it started with.'),
+          h('div', { class: 'seglabel', text: 'Who can start a game' }),
+          segmented(['Everyone', 'Admins', 'Only the owner'], Math.max(0, ['all', 'admin', 'owner'].indexOf(st.cc_start)), function (i) { save({ cc_start: ['all', 'admin', 'owner'][i] }, ['🟢 Everyone can start a game', '🛡 Only admins can start a game', '👑 Only the group owner can start a game'][i]); }),
+          note('Everyone can still join a game that was started.'),
           toggleRow('+2 stacking', 'Answer a +2 with a +2, and the next player owes 4, then 6…', st.cc_stack, function (on) { save({ cc_stack: on ? 1 : 0 }, on ? '🟢 +2 stacking is on' : '⚫ +2 stacking is off'); }),
           toggleRow('Wild +4 challenge', 'Challenge a +4 played while holding the current colour', st.cc_challenge, function (on) { save({ cc_challenge: on ? 1 : 0 }, on ? '🟢 +4 challenge is on' : '⚫ +4 challenge is off'); }),
           h('div', { class: 'seglabel', text: 'Time per turn' }),

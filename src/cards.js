@@ -302,13 +302,25 @@ async function ccUpdatePost(env, g, s) {
 }
 
 // /clash in a group: open a new game (or point to the one already going there)
-async function ccStartCmd(env, msg) {
+async function ccStartCmd(env, msg, ctx) {
   const chatId = msg.chat.id, where = msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {};
   const say = (text, kb) => tg(env, 'sendMessage', { chat_id: chatId, ...where, parse_mode: 'HTML', text, ...(kb ? { reply_markup: kb } : {}), reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
   if (!['group', 'supergroup'].includes(msg.chat.type)) return say('Color Clash is played in groups. Add me to a group and type /clash there.');
   if (!msg.from || (msg.sender_chat && msg.sender_chat.id === chatId)) return say('Send /clash as yourself (not as the group) so I know who is playing.');
   const open = await db(env, "SELECT id FROM cc_games WHERE chat_id=? AND status IN ('lobby','play') AND updated > ? ORDER BY id DESC LIMIT 1", chatId, Date.now() - 2 * 3600000).first();
   if (open) return say('There is already a game here. Tap below to join or watch it.', { inline_keyboard: [[{ text: '🃏 Open the game', url: await ccLink(env, open.id) }]] });
+  // who may open a game here is a group setting (cc_start); joining is always open to everyone
+  const who = (await gtSettings(env, chatId)).cc_start;
+  if (who !== 'all') {
+    const m = await tg(env, 'getChatMember', { chat_id: chatId, user_id: msg.from.id }), st = m.ok ? m.result.status : '';
+    if (!(st === 'creator' || (who === 'admin' && st === 'administrator'))) {
+      const r = await say(who === 'owner' ? 'Only the group owner can start a game here.' : 'Only admins can start a game here.');
+      const ids = r && r.ok ? [msg.message_id, r.result.message_id] : [msg.message_id];
+      const p = new Promise((ok) => setTimeout(ok, 5000)).then(() => tg(env, 'deleteMessages', { chat_id: chatId, message_ids: ids })).catch(() => {});
+      if (ctx && ctx.waitUntil) ctx.waitUntil(p);
+      return;
+    }
+  }
   const now = Date.now(), byName = gwWho(msg.from);
   const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(await gtSettings(env, chatId)) };
   const ins = await db(env, 'INSERT INTO cc_games (chat_id, thread_id, host_id, status, state, v, created, updated, chat_title, by_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
