@@ -1292,7 +1292,24 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
       <button type="button" role="tab" data-t="kick" aria-selected="true">Kick</button>
       <button type="button" role="tab" data-t="gw" aria-selected="false">Telegram giveaways</button>
       <button type="button" role="tab" data-t="tg" aria-selected="false">Telegram chats</button>
+      <button type="button" role="tab" data-t="nana" aria-selected="false">Bananas</button>
       <button type="button" role="tab" data-t="fb" aria-selected="false">Feedback</button>
+    </div>
+    <div id="dbNana" hidden style="display:grid;gap:18px">
+      <section class="cp-box">
+        <h3>Send bananas</h3>
+        <p class="hint">They go to the person's Kick account. They see them when they log in here.</p>
+        <form id="dbNanaForm" style="display:grid;gap:10px">
+          <input type="text" id="dbNanaName" placeholder="Kick username" aria-label="Kick username" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="41">
+          <input type="text" id="dbNanaAmt" placeholder="How many, e.g. 0.5" aria-label="How many bananas" inputmode="decimal" autocomplete="off" maxlength="10">
+          <div class="row"><button class="btn primary" type="submit" id="dbNanaGo">Send</button></div>
+        </form>
+        <p class="hint" id="dbNanaMsg" role="status" hidden></p>
+      </section>
+      <section class="cp-box">
+        <h3>Latest payments</h3>
+        <div id="dbNanas" class="dash-list"></div>
+      </section>
     </div>
     <div id="dbTg" hidden style="display:grid;gap:18px">
       <section class="cp-box">
@@ -3827,7 +3844,7 @@ if (params.has("settings") && !OVERLAY) {
         if (typeof j.bananas === "number") {   // the balance and where it came from
           const box = document.createElement("div"); box.className = "nana-box";
           box.append(Object.assign(document.createElement("b"), { textContent: `🍌 ${j.bananas} bananas` }));
-          box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: !j.telegram ? "Connect Telegram to receive the bananas you win there." : "Win them in ToolBot's games on Telegram." }));
+          box.append(Object.assign(document.createElement("p"), { className: "hint", textContent: !j.telegram ? "Connect Telegram to receive the bananas you win there." : "You win them in some of ToolBot's Telegram games." }));
           for (const x of j.bananaLog || []) {
             const r = document.createElement("div"); r.className = "nana-row";
             r.append(Object.assign(document.createElement("span"), { textContent: x.why || "" }), Object.assign(document.createElement("time"), { textContent: new Date(x.at).toLocaleDateString() }), Object.assign(document.createElement("b"), { textContent: (x.n > 0 ? "+" : "") + x.n }));
@@ -4525,16 +4542,41 @@ if (params.has("admin")) {
   }
   $("dbTgQ").addEventListener("input", tgDraw);
   document.querySelectorAll("#dbTgSeg button").forEach(b => b.addEventListener("click", () => { tgFilter = b.dataset.f; document.querySelectorAll("#dbTgSeg button").forEach(x => x.setAttribute("aria-pressed", String(x === b))); tgDraw(); }));
+  // bananas: send some to a Kick account, and see every payment
+  async function nanaList() {
+    try {
+      const j = await api("nanas");
+      $("dbNanas").replaceChildren(...(j.list.length ? j.list.map(x => item(x.who + " · " + x.n + " 🍌", [x.why, gwWhen(x.at) + " (" + ago(x.at) + ")", x.waiting ? "waiting for them to connect Kick" : ""].filter(Boolean).join(" · "), [])) : [empty("No bananas paid yet.")]));
+    } catch (e) { if (e.message !== "signin") $("dbNanas").replaceChildren(empty("Couldn't load: " + e.message)); }
+  }
+  let nanaKey = "";   // one per send: kept after an error, so trying again can't pay twice
+  const nanaMsg = (t, bad) => { $("dbNanaMsg").textContent = t; $("dbNanaMsg").hidden = !t; $("dbNanaMsg").style.color = bad ? "#ff6b6b" : "var(--accent)"; };
+  for (const id of ["dbNanaName", "dbNanaAmt"]) $(id).addEventListener("input", () => { nanaKey = ""; });
+  $("dbNanaForm").addEventListener("submit", async e => {
+    e.preventDefault();
+    const name = $("dbNanaName").value.trim(), amt = $("dbNanaAmt").value.trim();
+    if (!name || !amt) return nanaMsg("Fill in the Kick username and how many.", true);
+    if ($("dbNanaGo").disabled) return;
+    nanaKey = nanaKey || Array.from(crypto.getRandomValues(new Uint8Array(12)), x => x.toString(16).padStart(2, "0")).join("");
+    $("dbNanaGo").disabled = true; nanaMsg("");
+    try {
+      const j = await api("nanasend", { name, amt, key: nanaKey });
+      nanaKey = ""; $("dbNanaAmt").value = ""; $("dbNanaName").value = "";
+      nanaMsg("Sent " + j.n + " bananas to " + j.who + "."); nanaList();
+    } catch (x) { if (x.message !== "signin") nanaMsg(x.message, true); }
+    $("dbNanaGo").disabled = false;
+  });
   const dbTab = t => {
     document.querySelectorAll("#dbTabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.t === t)));
-    $("dbKick").hidden = t !== "kick"; $("dbGw").hidden = t !== "gw"; $("dbFb").hidden = t !== "fb"; $("dbTg").hidden = t !== "tg";
+    $("dbKick").hidden = t !== "kick"; $("dbGw").hidden = t !== "gw"; $("dbFb").hidden = t !== "fb"; $("dbTg").hidden = t !== "tg"; $("dbNana").hidden = t !== "nana";
+    if (t === "nana") nanaList();
     if (t === "tg") tgLoad();
     try { localStorage.setItem(TAB_LS, t); } catch (e) {}
     if (t === "gw") { gwLoad(); rafLoad(); }   // fresh every time the tab is opened
     if (t === "fb") fbLoad();
   };
   document.querySelectorAll("#dbTabs button").forEach(b => b.addEventListener("click", () => dbTab(b.dataset.t)));
-  let tab0 = "kick"; try { const t = localStorage.getItem(TAB_LS); tab0 = ["gw", "fb", "tg"].includes(t) ? t : "kick"; } catch (e) {}
+  let tab0 = "kick"; try { const t = localStorage.getItem(TAB_LS); tab0 = ["gw", "fb", "tg", "nana"].includes(t) ? t : "kick"; } catch (e) {}
   $("dbLogout").addEventListener("click", async () => { try { await api("logout", {}); } catch (e) {} try { localStorage.removeItem(SESS_LS); } catch (e) {} sess = ""; showLogin(); });
   if (!sess) showLogin();
   else api("state").then(d => { render(d); dbTab(tab0); }).catch(e => { if (e.message !== "signin") showLogin("Couldn't reach ToolBot right now."); });
