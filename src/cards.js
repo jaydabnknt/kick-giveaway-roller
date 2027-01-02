@@ -11,7 +11,7 @@
    State is one JSON row per game; every change bumps v, and writes only land if v didn't move (so two taps at once
    can't both apply). Players' apps ask for the state every second or two while open. */
 
-const CC_PRIZE = 100;                          // bananas for winning a game the bot's owner started, in thousandths (100 = 0.1), until the owner sets another amount
+const CC_PRIZE = 100;                          // bananas for winning a /paidclash game, in thousandths (100 = 0.1), until the owner sets another amount
 async function ccPrize(env) { // set with /prize or on the website's Admin page; 0 = no prize
   const v = await kvGet(env, 'cc_prize');
   return v !== null && v !== undefined && /^\d+$/.test(v) ? Number(v) : CC_PRIZE;
@@ -160,6 +160,7 @@ function ccMove(s, me, op, b) {
   if (op === 'join') {
     if (s.status !== 'lobby') return 'This game already started.';
     if (p) return '';
+    if (s.run && s.host === me.id) return "You're running this game, so you can't play in it.";
     if (s.players.length >= CC_MAX) return `The game is full (${CC_MAX} players).`;
     s.players.push({ id: me.id, name: ccName(me), hand: [], idle: 0 });
     return '';
@@ -167,7 +168,12 @@ function ccMove(s, me, op, b) {
   if (op === 'leave') {
     if (!p) return '';
     ccRemove(s, idx, 'left the game');
-    if (s.status === 'lobby' && !s.players.length) s.status = 'cancelled';
+    if (s.status === 'lobby' && !s.players.length && !s.run) s.status = 'cancelled';
+    return '';
+  }
+  if (op === 'close') { // /paidclash: the one running it calls it off before it starts
+    if (!s.run || s.host !== me.id || s.status !== 'lobby') return "You can't close this game.";
+    s.status = 'cancelled';
     return '';
   }
   if (op === 'start') {
@@ -282,7 +288,7 @@ function ccView(g, s, uid) {
     hand: me ? me.hand : null, drew: !!(me && playing && s.cur === uid && s.drawn),
     yelled: !!(me && yell[String(uid)]),
     uncalled: playing ? s.players.filter((p) => p.hand.length === 1 && !yell[String(p.id)]).map((p) => p.id) : [],
-    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null, prize: s.prize ? bnFmt(s.prize) : null, free: s.free ? 1 : 0,
+    log: (s.log || []).map((l) => (typeof l === 'string' ? { n: 0, text: l } : l)), winner: s.winner || null, prize: s.prize ? bnFmt(s.prize) : null, free: s.free ? 1 : 0, run: s.run ? 1 : 0, hostName: s.run ? s.hostName : null,
     under: (s.pile || []).slice(-4, -1), // the cards just below the top, so the pile looks like a pile
     pileN: (s.pile || []).length,
     turnEndsAt: playing ? s.turnAt + ccTurnMs(s) : null, now: Date.now(), me: uid, max: CC_MAX,
@@ -291,7 +297,7 @@ function ccView(g, s, uid) {
 
 function ccPostText(s, byName) {
   const names = s.players.map((p) => esc(p.name));
-  if (s.status === 'lobby') return `🃏 <b>Color Clash</b>\nStarted by ${byName}\n\n👥 <b>Players (${names.length}/${CC_MAX})</b>\n${names.join('\n') || '–'}\n\n${s.prize ? `🍌 The winner gets <b>${bnFmt(s.prize)} bananas</b>.\n\n` : s.free ? '🆓 Free game, no prize.\n\n' : ''}Tap <b>Play</b> to join. The person who started it begins the game once everyone's in.`;
+  if (s.status === 'lobby') return `🃏 <b>Color Clash</b>\n${s.run ? 'Run' : 'Started'} by ${byName}\n\n👥 <b>Players (${names.length}/${CC_MAX})</b>\n${names.join('\n') || '–'}\n\n${s.prize ? `🍌 The winner gets <b>${bnFmt(s.prize)} bananas</b>.\n\n` : s.free ? '🆓 Free game, no prize.\n\n' : ''}Tap <b>Play</b> to join. ${s.run ? 'The person running it' : 'The person who started it'} begins the game once everyone's in.`;
   if (s.status === 'play') return `🃏 <b>Color Clash is on!</b>\n\n👥 ${names.join(', ')}\n\nTap <b>Watch</b> to follow the game.`;
   if (s.status === 'cancelled') return '🃏 <b>Color Clash</b>\n\nThis game was closed. Start a new one with /clash.';
   return s.winner ? `🃏 <b>Color Clash</b>\n\n🏆 <b>${esc(s.winner.name)}</b> won!${s.prize ? `\n🍌 <b>+${bnFmt(s.prize)} bananas</b>${s.winner.linked ? '' : '. Send /connect to connect your Kick account and collect them.'}` : ''}\n\nStart another with /clash.` : '🃏 <b>Color Clash</b>\n\nGame over. Start another with /clash.';
@@ -320,11 +326,10 @@ async function ccStartCmd(env, msg, ctx) {
     const m = await tg(env, 'getChatMember', { chat_id: chatId, user_id: msg.from.id }), st = m.ok ? m.result.status : '';
     free = !(st === 'creator' || (who === 'admin' && st === 'administrator'));
   }
-  const prize = !free && msg.from.id === (await ownerId(env)) ? await ccPrize(env) : 0;   // only the bot owner's games pay bananas
-  // One game with a prize and one without can be open at the same time, so a free game never blocks the prize one.
-  // Without a prize to offer, a prize game that is still waiting for players comes first: join that one.
-  const { results: going } = await db(env, "SELECT id, status, json_extract(state, '$.prize') AS prize FROM cc_games WHERE chat_id=? AND status IN ('lobby','play') AND updated > ? ORDER BY id DESC", chatId, Date.now() - 2 * 3600000).all();
-  const open = prize ? going.find((g) => g.prize) : going.find((g) => g.prize && g.status === 'lobby') || going.find((g) => !g.prize) || (free && !set.cc_free && going[0]);
+  // A /paidclash game and a normal one can be open at the same time, so neither blocks the other.
+  // A paid game that is still waiting for players comes first (not for the one running it, who can't play in it).
+  const { results: going } = await db(env, "SELECT id, status, host_id, json_extract(state, '$.prize') AS prize FROM cc_games WHERE chat_id=? AND status IN ('lobby','play') AND updated > ? ORDER BY id DESC", chatId, Date.now() - 2 * 3600000).all();
+  const open = going.find((g) => g.prize && g.status === 'lobby' && g.host_id !== msg.from.id) || going.find((g) => !g.prize) || (free && !set.cc_free && going[0]);
   if (open) return say('There is already a game here. Tap below to join or watch it.', { inline_keyboard: [[{ text: '🃏 Open the game', url: await ccLink(env, open.id) }]] });
   if (free && !set.cc_free) {
     const r = await say(who === 'owner' ? 'Only the group owner can start a game here.' : 'Only admins can start a game here.');
@@ -333,10 +338,29 @@ async function ccStartCmd(env, msg, ctx) {
     if (ctx && ctx.waitUntil) ctx.waitUntil(p);
     return;
   }
-  const now = Date.now(), byName = gwWho(msg.from);
   const s = { status: 'lobby', host: msg.from.id, players: [{ id: msg.from.id, name: ccName(msg.from), hand: [], idle: 0 }], log: [], rules: ccRulesFrom(set) };
-  if (prize) s.prize = prize;
   if (free) s.free = 1;
+  return ccOpen(env, msg, where, s);
+}
+
+// "/paidclash" (or "/paidclash 0.5"): a game with a banana prize that the bot's owner runs without playing in it.
+// Owner only; nobody else gets an answer.
+async function ccPaidCmd(env, msg) {
+  if (!msg.from || msg.from.id !== (await ownerId(env))) return;
+  const say = bnReply(env, msg), chatId = msg.chat.id, a = (msg.text || '').trim().split(/\s+/)[1];
+  if (!['group', 'supergroup'].includes(msg.chat.type)) return say('Type /paidclash in the group where the game should be.');
+  const prize = a === undefined ? await ccPrize(env) : bnAmount(a);
+  if (!prize) return say(a === undefined ? 'The prize is set to 0. Say how much: <code>/paidclash 0.5</code>' : 'Write it like this: <code>/paidclash 0.5</code>. From 0.001 to 10000.');
+  const open = await db(env, "SELECT id FROM cc_games WHERE chat_id=? AND status IN ('lobby','play') AND json_extract(state, '$.prize') > 0 AND updated > ? ORDER BY id DESC LIMIT 1", chatId, Date.now() - 2 * 3600000).first();
+  if (open) return tg(env, 'sendMessage', { chat_id: chatId, ...(msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {}), text: 'There is already a paid game here.',
+    reply_markup: { inline_keyboard: [[{ text: '🃏 Open the game', url: await ccLink(env, open.id) }]] }, reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } });
+  return ccOpen(env, msg, msg.is_topic_message && msg.message_thread_id ? { message_thread_id: msg.message_thread_id } : {},
+    { status: 'lobby', host: msg.from.id, hostName: ccName(msg.from), run: 1, prize, players: [], log: [], rules: ccRulesFrom(await gtSettings(env, chatId)) });
+}
+
+// save a new game and post it in the group
+async function ccOpen(env, msg, where, s) {
+  const chatId = msg.chat.id, now = Date.now(), byName = gwWho(msg.from);
   const ins = await db(env, 'INSERT INTO cc_games (chat_id, thread_id, host_id, status, state, v, created, updated, chat_title, by_name) VALUES (?,?,?,?,?,?,?,?,?,?)',
     chatId, where.message_thread_id || null, msg.from.id, 'lobby', JSON.stringify(s), 1, now, now, msg.chat.title || '', byName).run();
   const g = { id: ins.meta.last_row_id, chat_id: chatId, by_name: byName };
