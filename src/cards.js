@@ -370,6 +370,24 @@ async function ccOpen(env, msg, where, s) {
   await tg(env, 'deleteMessage', { chat_id: chatId, message_id: msg.message_id });
 }
 
+// Hold a "what's new?" request open (up to 9 seconds) until the game changes, so moves reach everyone almost at once
+// with fewer requests. Changes made on this copy of the worker are noticed from memory; others with one small read.
+const ccSeen = new Map(); // game id -> newest version made here
+const CC_HOLD_MS = 9000, CC_HOLD_READ_MS = 600;
+async function ccWait(env, id, v) {
+  const end = Date.now() + CC_HOLD_MS; let read = 0, stop = end;
+  while (Date.now() < stop) {
+    if ((ccSeen.get(id) || 0) > v) return;
+    if (Date.now() >= read) {
+      const g = await db(env, "SELECT v, status, json_extract(state, '$.turnAt') AS at, json_extract(state, '$.rules.turn') AS turn FROM cc_games WHERE id=?", id).first();
+      if (!g || g.v !== v || (g.status !== 'play' && g.status !== 'lobby')) return;
+      if (g.status === 'play' && g.at) stop = Math.min(end, g.at + (g.turn || 45) * 1000 + 50); // a turn running out is a change too
+      read = Date.now() + CC_HOLD_READ_MS;
+    }
+    await new Promise((ok) => setTimeout(ok, 120));
+  }
+}
+
 // The game's Mini App talks to this. Body: { initData, game, op, v, card, color, call }
 async function ccApi(req, env, ctx) {
   await ensureSchema(env);
@@ -380,6 +398,7 @@ async function ccApi(req, env, ctx) {
   const id = Number(String(b.game || '').replace(/^g/, ''));
   if (!id) return json({ error: 'No game picked. Open it from the Play button in your group.' }, 400);
   const op = String(b.op || 'state');
+  if (op === 'state' && b.hold && Number(b.v) > 0) await ccWait(env, id, Number(b.v));
   for (let attempt = 0; attempt < 4; attempt++) {
     const g = await db(env, 'SELECT * FROM cc_games WHERE id=?', id).first();
     if (!g) return json({ error: "This game doesn't exist anymore." }, 404);
@@ -403,7 +422,7 @@ async function ccApi(req, env, ctx) {
     // the prize is saved together with the result, so a finished game always pays, and only once
     const w = pays ? (await env.DB.batch([save, bnPayGame(env, id)]))[0] : await save.run();
     if (!w.meta.changes) continue; // someone else moved at the same moment: try again on the fresh state
-    g.v++;
+    g.v++; ccSeen.set(id, g.v); if (ccSeen.size > 300) ccSeen.delete(ccSeen.keys().next().value);
     if (s.status !== before || (s.status === 'lobby' && s.players.map((p) => p.id).join(',') !== beforePlayers)) {
       const p = ccUpdatePost(env, g, s).catch(() => {});
       if (ctx && ctx.waitUntil) ctx.waitUntil(p); else await p;
