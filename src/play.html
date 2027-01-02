@@ -54,24 +54,27 @@
 
   .av { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 13px; color: #0b0e0f; flex: none; position: relative; }
 
-  /* players */
-  .players { display: flex; gap: 4px; overflow-x: auto; padding: 6px 14px 10px; scrollbar-width: none; align-items: center; position: relative; z-index: 2; }
-  .players::-webkit-scrollbar { display: none; }
-  .sep { color: var(--line); font-weight: 900; flex: none; font-size: 14px; }
-  .chip { flex: none; display: flex; align-items: center; gap: 8px; padding: 5px 10px 5px 5px; border-radius: 6px; background: var(--panel); border: 1px solid transparent; transition: border-color .35s, background .35s, opacity .4s, filter .4s; position: relative; }
-  .chip .ring { width: 36px; height: 36px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--tc, var(--accent)) calc(var(--p, 0) * 1%), transparent 0); flex: none; transition: --p .3s linear; }
-  .chip .ring .av { width: 30px; height: 30px; box-shadow: 0 0 0 2px var(--panel); }
-  .chip.turn { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); animation: turnGlow 1.8s ease-in-out infinite; }
-  .chip .nm { font-weight: 700; font-size: 13px; max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chip .ct { font: 800 12px ui-monospace, Menlo, monospace; color: var(--muted); display: flex; align-items: center; gap: 4px; }
-  .chip .ct b { color: var(--text); display: inline-block; min-width: 1ch; }
-  .chip.one .ct b { color: #ff6b6b; }
-  .chip.one { box-shadow: 0 0 0 1px rgba(255,77,77,.5), 0 0 16px rgba(255,77,77,.25); }
-  .chip.fire { box-shadow: 0 0 0 1px #ff9d00, 0 0 22px rgba(255,140,0,.5); }
-  .chip.fire .ring .av::after { content: "🔥"; position: absolute; right: -6px; top: -8px; font-size: 14px; animation: flick .5s ease-in-out infinite alternate; }
+  /* players: seats around the table. left/top come from seatAll(), so animations are free to use transform */
+  .chip { --sw: 96px; position: absolute; width: var(--sw); margin-left: calc(var(--sw) / -2); height: 60px; margin-top: -30px; display: flex; flex-direction: column; align-items: center; gap: 2px; z-index: 2; transition: opacity .4s, filter .4s; }
+  .chip .ring { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--tc, var(--accent)) calc(var(--p, 0) * 1%), var(--panel2) 0); flex: none; transition: --p .3s linear; position: relative; }
+  .chip .ring .av { width: 36px; height: 36px; font-size: 15px; box-shadow: 0 0 0 2px var(--bg); }
+  .chip.turn .ring { animation: turnGlow 1.8s ease-in-out infinite; }
+  .chip .nm { font-weight: 700; font-size: 12px; line-height: 15px; max-width: 100%; padding: 0 5px; border-radius: 4px; background: color-mix(in srgb, var(--bg) 78%, transparent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: background .35s, color .35s; }
+  .chip.turn .nm { background: var(--accent); color: #0b0e0f; }
+  /* how many cards they hold, on a little face-down card */
+  .chip .ct { position: absolute; right: -11px; bottom: -3px; width: 20px; height: 27px; border-radius: 3px; display: grid; place-items: center; background: #15171a; border: 1.5px solid #4a515b; box-shadow: -3px 1px 0 -1px #15171a, -3px 1px 0 0 #3a4049, 0 2px 5px rgba(0,0,0,.5); font: 800 12px ui-monospace, Menlo, monospace; color: var(--text); }
+  .chip .ct b { display: inline-block; }
+  .chip.one .ct { border-color: #ff4d4d; } .chip.one .ct b { color: #ff6b6b; }
+  .chip.one .ring { box-shadow: 0 0 0 2px rgba(255,77,77,.6), 0 0 16px rgba(255,77,77,.35); }
+  .chip.fire .ring { box-shadow: 0 0 0 2px #ff9d00, 0 0 22px rgba(255,140,0,.5); }
+  .chip.fire .ring .av::after { content: "🔥"; position: absolute; right: -4px; top: -10px; font-size: 14px; animation: flick .5s ease-in-out infinite alternate; }
   .chip.gone { opacity: .35; filter: grayscale(1); }
-  .chip .last { position: absolute; right: -5px; top: -7px; transform: rotate(10deg); }
-  .chip .catch { position: absolute; inset: auto 4px -11px auto; background: #ff4d4d; color: #fff; font-size: 11px; font-weight: 900; padding: 4px 8px; border-radius: 4px; animation: pop .35s var(--ease), wiggle 1s ease-in-out .4s infinite; z-index: 2; }
+  .chip .last { position: absolute; left: calc(50% - 33px); top: -3px; transform: rotate(-10deg); }
+  .chip .catch { position: absolute; left: 50%; top: 31px; margin-left: -32px; width: 64px; background: #ff4d4d; color: #fff; font-size: 11px; font-weight: 900; padding: 6px 0; border-radius: 4px; animation: pop .35s var(--ease), wiggle 1s ease-in-out .4s infinite; z-index: 3; }
+  .table.many .chip { --sw: 78px; }
+  .table.many .chip .ring { width: 38px; height: 38px; } .table.many .chip .ring .av { width: 31px; height: 31px; font-size: 13px; }
+  .table.many .chip { height: 53px; margin-top: -26px; }
+  .table.many .chip .nm { font-size: 11px; line-height: 13px; }
 
   /* mini cards (feed, chips, history) */
   .mc { display: inline-grid; place-items: center; width: 18px; height: 26px; border-radius: 3px; font: 900 10px/1 Inter, system-ui, sans-serif; color: #fff; flex: none; box-shadow: 0 2px 4px rgba(0,0,0,.4); background: var(--c); }
@@ -86,9 +89,12 @@
   .status.mine span { color: #0b0e0f; background: var(--accent); animation: pillPulse 1.4s ease-in-out infinite; }
 
   /* table */
-  .table { flex: 1; min-height: 160px; display: flex; align-items: center; justify-content: center; gap: 34px; position: relative; }
-  .amb { position: absolute; width: 300px; height: 300px; border-radius: 50%; background: var(--amb); filter: blur(70px); opacity: .17; transition: background-color .9s ease; pointer-events: none; }
-  .dir { position: absolute; inset: 0; margin: auto; width: 240px; height: 240px; border-radius: 50%; pointer-events: none; animation: spin 16s linear infinite; }
+  .table { flex: 1; min-height: 220px; display: grid; place-items: center; position: relative; margin: 4px 6px 0; z-index: 2; }
+  .felt { position: absolute; border-radius: 50%; background: radial-gradient(closest-side, color-mix(in srgb, var(--amb) 13%, var(--panel)), var(--panel) 72%, #15171a); border: 6px solid #24272c; box-shadow: 0 0 0 1px #33383f, inset 0 0 34px rgba(0,0,0,.55), 0 14px 34px rgba(0,0,0,.4); transition: background .9s; }
+  /* deck and pile, scaled to the room there is (--k from seatAll) */
+  .mid { display: flex; gap: 26px; position: relative; transform: scale(var(--k, .8)); z-index: 1; }
+  .amb { position: absolute; width: 260px; height: 260px; border-radius: 50%; background: var(--amb); filter: blur(70px); opacity: .17; transition: background-color .9s ease; pointer-events: none; }
+  .dir { position: absolute; inset: 0; margin: auto; width: calc(250px * var(--k, .8)); height: calc(250px * var(--k, .8)); border-radius: 50%; pointer-events: none; animation: spin 16s linear infinite; }
   .dir.rev { animation-direction: reverse; }
   .dir svg { width: 100%; height: 100%; overflow: visible; }
   .dir circle { fill: none; stroke: var(--amb); stroke-opacity: .35; stroke-width: 2; stroke-dasharray: 6 9; transition: stroke .9s; }
@@ -110,21 +116,22 @@
   .stackpill { position: absolute; right: -18px; top: -14px; z-index: 30; padding: 3px 9px; border-radius: 999px; background: #ffc933; color: #191b1f; font-weight: 900; font-size: 18px; box-shadow: 0 0 0 3px rgba(25,27,31,.9), 0 0 22px rgba(255,201,51,.7); animation: stackPulse 1s ease-in-out infinite; }
   @keyframes stackPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.14); } }
   @media (prefers-reduced-motion: reduce) { .stackpill { animation: none; } }
-  .colorlbl { position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%); font-size: 11px; font-weight: 900; text-transform: uppercase; letter-spacing: .14em; color: var(--amb); white-space: nowrap; transition: color .6s; }
+  .colorlbl { position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%); font-size: 14px; font-weight: 900; text-transform: uppercase; letter-spacing: .1em; color: var(--amb); white-space: nowrap; transition: color .6s; }
   .deckbtn { position: relative; background: none; padding: 0; width: 96px; height: 140px; }
   .deckbtn .stack { position: absolute; inset: 0; }
   .deckbtn .stack .back { position: absolute; inset: 0; }
   .deckbtn .stack .back:nth-child(1) { transform: translate(4px, 4px); filter: brightness(.6); }
   .deckbtn .stack .back:nth-child(2) { transform: translate(2px, 2px); filter: brightness(.8); }
-  .deckbtn .count { position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%); font: 700 11px ui-monospace, monospace; color: var(--muted); white-space: nowrap; }
+  .deckbtn .count { position: absolute; left: 50%; bottom: -28px; transform: translateX(-50%); font: 700 14px ui-monospace, monospace; color: var(--muted); white-space: nowrap; }
   .deckbtn.can .stack .back:last-child { box-shadow: 0 0 0 3px var(--accent), 0 0 26px rgba(83,252,24,.45); animation: nudge 1.4s ease-in-out infinite; }
-  .deckbtn.can::after { content: "TAP TO DRAW"; position: absolute; left: 50%; top: -22px; transform: translateX(-50%); font-size: 10px; font-weight: 900; letter-spacing: .14em; color: var(--accent); white-space: nowrap; animation: blink 1.2s ease-in-out infinite; }
+  .deckbtn.can::after { content: "TAP TO DRAW"; position: absolute; left: 50%; top: -24px; transform: translateX(-50%); font-size: 13px; font-weight: 900; letter-spacing: .14em; color: var(--accent); white-space: nowrap; animation: blink 1.2s ease-in-out infinite; }
 
   /* play feed */
-  .feed { padding: 0 14px; display: grid; gap: 4px; min-height: 64px; align-content: start; position: relative; z-index: 2; }
+  .feed { padding: 6px 14px 0; display: grid; gap: 4px; min-height: 70px; align-content: start; position: relative; z-index: 2; }
   .fr { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); padding: 4px 8px; border-radius: 4px; background: color-mix(in srgb, var(--panel) 70%, transparent); min-height: 30px; }
   .fr:first-child { color: var(--text); background: var(--panel); }
-  .fr:nth-child(3) { opacity: .55; }
+  .feed .fr { height: 34px; }
+  .feed .fr:nth-child(2) { opacity: .6; }
   .fr .dotc { width: 8px; height: 8px; border-radius: 50%; flex: none; }
   .fr .tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fr.in { animation: feedIn .5s var(--ease); }
@@ -199,7 +206,7 @@
   .colors button:nth-child(2) { animation-delay: .05s; } .colors button:nth-child(3) { animation-delay: .1s; } .colors button:nth-child(4) { animation-delay: .15s; }
   .hist { display: grid; gap: 4px; }
   .hist .fr { color: var(--text); background: var(--panel2); }
-  .hist .fr:nth-child(3) { opacity: 1; }
+  @media (max-height: 640px) { .w4n { display: none; } .w4box { padding: 8px 10px; margin-bottom: 0; } .w4box .w4btns { margin: 8px 0 0; } .hand { padding-top: 20px; min-height: 0; } .feed { min-height: 36px; } .feed .fr:nth-child(2) { display: none; } }
   .win { position: fixed; inset: 0; display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, rgba(20,24,28,.75), rgba(8,10,12,.93)); z-index: 9; text-align: center; padding: 24px; animation: fade .4s ease-out; }
   .win .t { font-size: 72px; line-height: 1; animation: trophy 1.1s var(--ease); display: inline-block; }
   .win .wav { width: 64px; height: 64px; font-size: 26px; margin: 0 auto 6px; animation: pop .6s var(--ease) .2s backwards; }
@@ -361,7 +368,7 @@
     return mid(deckEl() || app);
   };
   // a card flying across the screen in an arc; flip = it starts face down and turns over on the way
-  function fly({ code, from, to, flip = false, dur = 560, r0 = -25, r1 = 0, s0 = .4, s1 = 1, delay = 0, lift = 70 }) {
+  function fly({ code, from, to, flip = false, dur = 560, r0 = -25, r1 = 0, s0 = .4, s1 = K, delay = 0, lift = 70 }) {
     const el = h('div', { class: 'f3' }, h('div', { class: 'fa' }, code ? card(code, true) : back()), flip ? h('div', { class: 'fb' }, back()) : null);
     el.style.left = (to.x - 48) + 'px'; el.style.top = (to.y - 70) + 'px';
     fx.append(el);
@@ -467,13 +474,13 @@
   function feedAdd(e) {
     const f = $('#feed'); if (!f) return;
     f.prepend(feedRow(e, true));
-    while (f.children.length > 3) f.lastChild.remove();
+    while (f.children.length > 2) f.lastChild.remove();
   }
   function lastBadge(id, code) {
     const c = chipOf(id); if (!c) return;
     const old = c.querySelector('.last'); if (old) old.remove();
     const m = mini(code); m.classList.add('last'); c.append(m);
-    m.animate([{ transform: 'rotate(10deg) scale(0)' }, { transform: 'rotate(10deg) scale(1.4)', offset: .6 }, { transform: 'rotate(10deg) scale(1)' }], { duration: T(450), easing: 'ease-out' });
+    m.animate([{ transform: 'rotate(-10deg) scale(0)' }, { transform: 'rotate(-10deg) scale(1.4)', offset: .6 }, { transform: 'rotate(-10deg) scale(1)' }], { duration: T(450), easing: 'ease-out' });
   }
   function landFx(code, color) { // the moment a card hits the pile
     const p = mid(pileEl()), v = val(code), cols = code[0] === 'W' ? [HEX[color]] : [HEX[code[0]]];
@@ -493,7 +500,7 @@
         pileN++;
         if (e.by === S.me && localPlays[0] === e.card) { localPlays.shift(); feedAdd(e); lastBadge(e.by, e.card); break; } // already flew it when you tapped
         const from = spot(e.by);
-        await fly({ code: e.card, from, to: p, flip: true, s0: .3, r0: -40, r1: tilt(pileN).r, dur: 620 });
+        await fly({ code: e.card, from, to: p, flip: true, s0: .22, r0: -40, r1: tilt(pileN).r, dur: 620 });
         setPile(e.card, e.color, pileN); landFx(e.card, e.color);
         bump(e.by, -1); feedAdd(e); lastBadge(e.by, e.card);
         await wait(T(e.card[0] === 'W' ? 700 : /\d/.test(val(e.card)) ? 260 : 420));
@@ -511,7 +518,6 @@
         const el = h('div', { class: 'pop', text: '⇄', style: `left:${p.x}px;top:${p.y}px;font-size:120px;color:#fff` }); fx.append(el);
         el.animate([{ transform: 'translate(-50%,-50%) rotate(0) scale(.2)', opacity: 0 }, { transform: 'translate(-50%,-50%) rotate(180deg) scale(1.2)', opacity: 1, offset: .5 }, { transform: 'translate(-50%,-50%) rotate(360deg) scale(.6)', opacity: 0 }], { duration: T(1000), easing: 'cubic-bezier(.3,.7,.3,1)' }).finished.then(() => el.remove());
         pop({ x: p.x, y: p.y + 96 }, 'REVERSE!', { color: '#fff', size: 30, dur: 1000, rot: 6 });
-        document.querySelectorAll('.players .sep').forEach((sp, i) => sp.animate([{ transform: 'rotate(0) scale(1)' }, { transform: 'rotate(180deg) scale(1.8)', color: '#fff', offset: .5 }, { transform: 'rotate(360deg) scale(1)' }], { duration: T(700), delay: i * 60, easing: 'ease-in-out' }));
         if (e.who) { const c = chipOf(e.who); if (c) { const q = mid(c); stamp({ x: Math.min(Math.max(q.x, 70), innerWidth - 70), y: q.y + 34 }, '⊘ SKIP', '#ff4d4d'); } }
         haptic('medium'); await wait(T(900)); break;
       }
@@ -541,7 +547,7 @@
         await pop({ x: innerWidth / 2, y: Math.max(p.y - 40, innerHeight * .28) }, e.ok ? '🚨 BLUFF!' : '✅ FAIR +4', { color: e.ok ? '#ff4d4d' : '#53fc18', size: Math.min(54, innerWidth / 7), dur: 1200, rot: -8 });
         if (c) stamp({ x: Math.min(Math.max(q.x, 80), innerWidth - 80), y: q.y + 50 }, '+' + e.k, '#ff4d4d');
         const to = spot(e.who), d = deckEl() ? mid(deckEl()) : p;
-        await Promise.all(Array.from({ length: e.k }, (_, i) => fly({ from: d, to, s0: .7, s1: to.me ? .83 : .3, r0: 0, r1: (i - e.k / 2) * 8, delay: i * 110, dur: 480, lift: 40 })));
+        await Promise.all(Array.from({ length: e.k }, (_, i) => fly({ from: d, to, s0: K * .9, s1: to.me ? .83 : .22, r0: 0, r1: (i - e.k / 2) * 8, delay: i * 110, dur: 480, lift: 40 })));
         shake(c, 8, 550); bump(e.who, e.k);
         await wait(T(300)); break;
       }
@@ -559,7 +565,7 @@
         txt.remove();
         burst(to, ['#ff4d4d', '#ffc933', '#ffffff'], 14, 70);
         const d = deckEl() ? mid(deckEl()) : p;
-        const flights = []; for (let i = 0; i < e.k; i++) flights.push(fly({ from: d, to, s0: .7, s1: to.me ? .83 : .3, r0: 0, r1: (i - e.k / 2) * 8, delay: i * 110, dur: 480, lift: 40 }));
+        const flights = []; for (let i = 0; i < e.k; i++) flights.push(fly({ from: d, to, s0: K * .9, s1: to.me ? .83 : .22, r0: 0, r1: (i - e.k / 2) * 8, delay: i * 110, dur: 480, lift: 40 }));
         shake(chipOf(e.who), 8, 550);
         if (e.who === S.me) { shake(app, 9, 500); haptic('heavy'); flash(); }
         await Promise.all(flights);
@@ -571,7 +577,7 @@
         const to = spot(e.who), d = deckEl() ? mid(deckEl()) : p;
         if (e.t === 'timeout') pop({ x: to.x, y: to.y - 30 }, '⏱ TIME', { color: '#ff9d00', size: 22, dur: 1000 });
         const dk = deckEl(); if (dk) dk.animate([{ transform: 'scale(1)' }, { transform: 'scale(.94)' }, { transform: 'scale(1)' }], { duration: T(250) });
-        await fly({ from: d, to, s0: .9, s1: to.me ? .83 : .3, r0: 0, r1: 8, dur: 480, lift: 40 });
+        await fly({ from: d, to, s0: K, s1: to.me ? .83 : .22, r0: 0, r1: 8, dur: 480, lift: 40 });
         bump(e.who, e.k || 1);
         if (e.passed) pop({ x: to.x, y: to.y - 26 }, 'PASS', { color: '#8b929b', size: 18, dur: 800 });
         await wait(T(180)); break;
@@ -588,7 +594,7 @@
         burst(q, ['#ff3d00', '#ff9d00', '#ffd23a', '#fff3a0'], 22, 110, 900);
         ring(q, '#ff9d00', 90);
         haptic('medium');
-        await pop({ x: innerWidth / 2, y: Math.max(q.y + 90, innerHeight * .3) }, 'LAST CARD!', { cls: 'fire', size: Math.min(44, innerWidth / 8.5), dur: 1300, rot: -10 });
+        await pop({ x: innerWidth / 2, y: p.y }, 'LAST CARD!', { cls: 'fire', size: Math.min(44, innerWidth / 8.5), dur: 1300, rot: -10 });
         break;
       }
       case 'catch': {
@@ -598,7 +604,7 @@
         stamp({ x: Math.min(Math.max(q.x, 80), innerWidth - 80), y: q.y + 50 }, e.ok ? '🚨 CAUGHT! +2' : '❌ WRONG CALL +2', '#ff4d4d');
         shake(c, 8);
         const to = spot(e.who), d = deckEl() ? mid(deckEl()) : p;
-        await Promise.all([0, 1].map(i => fly({ from: d, to, s0: .7, s1: to.me ? .83 : .3, r0: 0, delay: 250 + i * 120, dur: 480 })));
+        await Promise.all([0, 1].map(i => fly({ from: d, to, s0: K * .9, s1: to.me ? .83 : .22, r0: 0, delay: 250 + i * 120, dur: 480 })));
         bump(e.who, 2); if (c) c.classList.remove('fire');
         await wait(T(300)); break;
       }
@@ -624,12 +630,12 @@
     cards.forEach(c => { c.style.visibility = 'hidden'; c.classList.remove('new'); });
     cards.forEach((c, i) => {
       const r = c.getBoundingClientRect(), cs = getComputedStyle(c);
-      fly({ code: c.dataset.c, from, to: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, flip: true, s0: .8, s1: .83, r0: 0, r1: parseFloat(cs.getPropertyValue('--fr')) || 0, delay: 350 + i * 110, dur: 560, lift: 90 })
+      fly({ code: c.dataset.c, from, to: { x: r.left + r.width / 2, y: r.top + r.height / 2 }, flip: true, s0: K, s1: .83, r0: 0, r1: parseFloat(cs.getPropertyValue('--fr')) || 0, delay: 350 + i * 110, dur: 560, lift: 90 })
         .then(() => { c.style.visibility = ''; haptic('light'); });
     });
     S.players.filter(p => p.id !== S.me).forEach((p, k) => {
       const to = spot(p.id);
-      for (let i = 0; i < 3; i++) fly({ from, to, s0: .8, s1: .3, r0: 0, r1: 10, delay: 350 + k * 70 + i * 160, dur: 520, lift: 50 });
+      for (let i = 0; i < 3; i++) fly({ from, to, s0: K, s1: .22, r0: 0, r1: 10, delay: 350 + k * 70 + i * 160, dur: 520, lift: 50 });
     });
   }
 
@@ -686,21 +692,44 @@
         h('div', { class: 'rnote', text: 'Group admins change these in the bot\'s Group tools (/settings in the group).' })))];
   }
 
+  // the players in seat order, starting with you (or the first player, if you're watching)
+  function seated() {
+    const a = S.players.slice(); if (S.dir < 0) a.reverse();   // a Reverse flips the bot's list, but nobody changes seats
+    const i = a.findIndex(p => p.id === S.me);
+    return i > 0 ? a.slice(i).concat(a.slice(0, i)) : a;
+  }
+  // Put the seats around the table, and size the table and the cards on it to the room there is.
+  let K = .8; // how big the cards on the table are (1 = 96x140)
+  function seatAll() {
+    const t = $('.table'); if (!t) return;
+    const W = t.clientWidth, H = t.clientHeight, seats = [...t.querySelectorAll('.chip')], n = seats.length, many = t.classList.contains('many');
+    const sw = many ? 78 : 96, sh = many ? 53 : 60, rx = Math.min(W / 2 - sw / 2, 215), ry = Math.min(H / 2 - sh / 2 - 2, rx * 1.3);
+    const at = seats.map((el, i) => { const a = Math.PI / 2 + i * 2 * Math.PI / n; return { x: Math.cos(a) * rx, y: Math.sin(a) * ry }; });
+    at.forEach((p, i) => { seats[i].style.left = (W / 2 + p.x) + 'px'; seats[i].style.top = (H / 2 + p.y) + 'px'; });
+    // the biggest size where deck + pile (218 x 196 with their labels) touch nobody
+    K = .95;
+    const hw = seats.map(el => Math.max(36, el.querySelector('.nm').offsetWidth / 2 + 2));
+    while (K > .5 && at.some((p, i) => Math.abs(p.x) < 109 * K + hw[i] && Math.abs(p.y) < 98 * K + sh / 2)) K -= .01;
+    t.style.setProperty('--k', K.toFixed(2));
+    const f = t.querySelector('.felt'); f.style.width = rx * 2 + 'px'; f.style.height = ry * 2 + 'px';
+  }
+  addEventListener('resize', () => { if (!running) seatAll(); });
+
   function table() {
     const me = S.players.find(p => p.id === S.me), turnP = S.players.find(p => p.turn);
     const mine = S.status === 'play' && turnP && turnP.id === S.me;
     setAmb(S.color);
     // last card each player put down, from the log
     const lastOf = {}; for (const e of S.log || []) if (e.t === 'play') lastOf[e.by] = e.card;
-    const chips = h('div', { class: 'players' });
-    S.players.forEach((p, i) => {
-      if (i) chips.append(h('span', { class: 'sep', text: '›' }));
+    // everyone has a fixed seat: you at the bottom, the others clockwise in playing order
+    const many = S.players.length > 7;
+    const chips = seated().map(p => {
       const catchable = (S.uncalled || []).includes(p.id) && p.id !== S.me && me;
-      chips.append(h('div', { class: 'chip' + (p.turn ? ' turn' : '') + (p.n === 1 ? ' one' : ''), 'data-id': p.id },
-        h('div', { class: 'ring', style: p.turn ? '' : '--p:0' }, avatar(p)),
-        h('div', null, h('div', { class: 'nm', text: p.id === S.me ? 'You' : p.name }), h('div', { class: 'ct' }, h('b', { text: String(p.n) }), p.n === 1 ? 'card' : 'cards')),
+      return h('div', { class: 'chip' + (p.turn ? ' turn' : '') + (p.n === 1 ? ' one' : ''), 'data-id': p.id },
+        h('div', { class: 'ring', style: p.turn ? '' : '--p:0' }, avatar(p), h('div', { class: 'ct' }, h('b', { text: String(p.n) }))),
+        h('div', { class: 'nm', text: p.id === S.me ? 'You' : p.name }),
         lastOf[p.id] ? (() => { const m = mini(lastOf[p.id]); m.classList.add('last'); return m; })() : null,
-        catchable ? h('button', { class: 'catch', onclick: () => act('catch', { target: p.id }) }, 'CATCH!') : null));
+        catchable ? h('button', { class: 'catch', onclick: () => act('catch', { target: p.id }) }, 'CATCH!') : null);
     });
     const timer = h('div', { class: 'timer' }, h('i', { id: 'tbar' }));
     const status = h('div', { class: 'status' + (mine ? ' mine' : '') }, h('span', { text:
@@ -717,9 +746,9 @@
       h('div', { class: 'stack' }, back(), back(), back()), h('span', { class: 'count', text: mine && S.w4 ? 'Take 4' : mine && S.stack ? 'Draw ' + S.stack : S.deck + ' left' }));
     const svg = `<svg viewBox="0 0 240 240"><circle cx="120" cy="120" r="116"/><path d="M120 -4 l10 8 -10 8z"/><path d="M120 228 l-10 8 10 8z"/></svg>`;
     const dir = h('div', { class: 'dir' + (S.dir < 0 ? ' rev' : '') }); dir.innerHTML = svg;
-    const tbl = h('div', { class: 'table' }, h('div', { class: 'amb' }), dir, deck, pile);
-    const feed = h('div', { class: 'feed', id: 'feed' }, (S.log || []).filter(e => e.text).slice(-3).reverse().map(e => feedRow(e, false)));
-    const parts = [header(), chips, timer, status, tbl, feed];
+    const tbl = h('div', { class: 'table' + (many ? ' many' : '') }, h('div', { class: 'amb' }), h('div', { class: 'felt' }), dir, h('div', { class: 'mid' }, deck, pile), chips);
+    const feed = h('div', { class: 'feed', id: 'feed' }, (S.log || []).filter(e => e.text).slice(-2).reverse().map(e => feedRow(e, false)));
+    const parts = [header(), timer, status, mine && S.w4 ? null : feed, tbl].filter(Boolean);
     if (me && S.status === 'play') {
       const acts = h('div', { class: 'actions' });
       if (mine && S.drew) acts.append(h('button', { class: 'btn', onclick: () => act('pass') }, 'Pass ⏭'));
@@ -806,17 +835,18 @@
 
   function render() {
     if (!S) return;
-    // remember where each player sat, so a Reverse can slide the chips to their new places
-    const before = {}; document.querySelectorAll('.chip[data-id]').forEach(c => { before[c.dataset.id] = c.getBoundingClientRect().left; });
+    // remember where each player sat, so seats slide when someone leaves or the table changes size
+    const before = {}; document.querySelectorAll('.chip[data-id]').forEach(c => { before[c.dataset.id] = mid(c); });
     const keep = document.querySelector('.hand'), sx = keep ? keep.scrollLeft : 0;
     if (S.status === 'lobby') { app.replaceChildren(...lobby()); return; }
     if (S.status === 'cancelled') { app.replaceChildren(header(), h('div', { class: 'center', text: 'This game was closed. Start a new one with /clash in the group.' })); return; }
     const { parts, mine, turnP } = table();
     app.replaceChildren(...parts);
+    seatAll();
     document.querySelectorAll('.chip[data-id]').forEach(c => {
       const was = before[c.dataset.id]; if (was == null) return;
-      const dx = was - c.getBoundingClientRect().left;
-      if (Math.abs(dx) > 2) c.animate([{ transform: `translateX(${dx}px)` }, { transform: 'none' }], { duration: T(550), easing: 'cubic-bezier(.2,.9,.3,1)' });
+      const now = mid(c), dx = was.x - now.x, dy = was.y - now.y;
+      if (Math.hypot(dx, dy) > 2) c.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }], { duration: T(550), easing: 'cubic-bezier(.2,.9,.3,1)' });
     });
     const hand = document.querySelector('.hand');
     if (hand) {
@@ -837,7 +867,7 @@
   // turn timer: bar for you, a shrinking ring around whoever's turn it is
   function tick() {
     if (!S || S.status !== 'play' || !S.turnEndsAt) return;
-    const left = S.turnEndsAt - (Date.now() + skew), pct = Math.max(0, Math.min(100, left / 450));
+    const left = S.turnEndsAt - (Date.now() + skew), pct = Math.max(0, Math.min(100, left / (((S.rules || {}).turn || 45) * 10)));
     const bar = document.getElementById('tbar');
     if (bar) { bar.style.width = pct + '%'; bar.classList.toggle('low', left < 10000); }
     const r = document.querySelector('.chip.turn .ring');
