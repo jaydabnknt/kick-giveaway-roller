@@ -1309,7 +1309,7 @@ button.log-mod-now { border: 0; font-family: inherit; cursor: pointer; margin-ri
       </section>
       <section class="cp-box">
         <h3>Color Clash prize</h3>
-        <p class="hint">What the winner gets when you start the game. 0 means no prize. Counts from your next /clash.</p>
+        <p class="hint">What the winner of a /paidclash game gets. Only you can start one. Counts from your next one.</p>
         <form id="dbPrizeForm" style="display:grid;gap:10px">
           <input type="text" id="dbPrize" aria-label="Bananas for the winner" inputmode="decimal" autocomplete="off" maxlength="10">
           <div class="row"><button class="btn primary" type="submit" id="dbPrizeGo">Save</button></div>
@@ -4564,7 +4564,7 @@ if (params.has("admin")) {
     e.preventDefault();
     const m = $("dbPrizeMsg"), say = (t, bad) => { m.textContent = t; m.hidden = !t; m.style.color = bad ? "#ff6b6b" : "var(--accent)"; };
     $("dbPrizeGo").disabled = true; say("");
-    try { const j = await api("nanaprize", { amt: $("dbPrize").value.trim() }); $("dbPrize").value = j.prize; say(j.prize ? "Saved. The winner of your next game gets " + j.prize + " bananas." : "Saved. No prize from your next game."); }
+    try { const j = await api("nanaprize", { amt: $("dbPrize").value.trim() }); $("dbPrize").value = j.prize; say(j.prize ? "Saved. The winner of your next game gets " + j.prize + " bananas." : "Saved. With 0, type the amount each time: /paidclash 0.5"); }
     catch (x) { if (x.message !== "signin") say(x.message, true); }
     $("dbPrizeGo").disabled = false;
   });
